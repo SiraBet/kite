@@ -4,6 +4,16 @@ Notable changes to kite, newest first. Versions follow
 [semantic versioning](https://semver.org/). The controller and both
 agents share one version number and are released together.
 
+## Unreleased
+
+### Added
+
+- Schedules can fire **once a month** on one weekday: the 1st to 4th or
+  the last, so a real Patch Tuesday (the 2nd Tuesday) no longer needs a
+  weekly schedule. Existing schedules stay weekly.
+- **Database:** one additive migration (`0028_schedule_week_of_month`),
+  applied automatically on start.
+
 ## 1.1.0 — 2026-11-12
 
 A security and reliability release. It closes the findings of a code and

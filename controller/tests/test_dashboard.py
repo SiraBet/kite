@@ -198,6 +198,24 @@ def test_next_fire_is_in_the_future_for_every_weekday_and_hour(db):
             assert fire - now < timedelta(days=7, hours=1)
 
 
+def test_next_fire_for_monthly_rules_lands_in_the_right_week(db):
+    now = datetime(2026, 12, 9, 14, 30)  # the day after December's Patch Tuesday
+    for week, expected in ((1, datetime(2027, 1, 5, 3)), (2, datetime(2027, 1, 12, 3)),
+                           (4, datetime(2026, 12, 22, 3)), (models.WEEK_LAST, datetime(2026, 12, 29, 3))):
+        schedule = models.Schedule(name="s", day_of_week=1, week_of_month=week, hour=3, enabled=True)
+        assert dashboard._next_fire(schedule, now) == expected, week
+
+
+def test_next_fire_for_every_monthly_rule_is_ahead_and_within_six_weeks(db):
+    for now in (datetime(2026, 9, 5, 14, 30), datetime(2027, 1, 31, 23, 59), datetime(2028, 2, 29, 0, 0)):
+        for day in range(7):
+            for week in models.SCHEDULE_WEEKS:
+                schedule = models.Schedule(name="s", day_of_week=day, week_of_month=week, hour=3, enabled=True)
+                fire = dashboard._next_fire(schedule, now)
+                assert now < fire < now + timedelta(days=43), (now, day, week, fire)
+                assert models.schedule_fires_on(day, week, fire)
+
+
 def _pending(db, host, severity, package="pkg"):
     db.add(models.PendingUpdate(
         host_id=host.id, package=f"{package}-{host.id}", new_version="1.0",

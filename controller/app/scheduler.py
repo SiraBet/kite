@@ -1,7 +1,7 @@
 """
 Recurring patch runs -- "patch Tuesday, automatically". See
 models.Schedule for the data model and the trade-offs baked into it
-(weekly-only, UTC, no "Nth weekday of the month" support yet).
+(UTC, weekly or one weekday of the month).
 
 Job creation here deliberately mirrors routers/runs.py's create_run
 rather than calling it -- a schedule firing skips two things a real
@@ -203,7 +203,8 @@ def run_scheduler_pass(db):
     now = datetime.utcnow()
     start_of_hour = now.replace(minute=0, second=0, microsecond=0)
     for schedule in db.query(models.Schedule).filter(models.Schedule.enabled == True).all():  # noqa: E712 -- SQLAlchemy filter, not a real Python bool comparison
-        if schedule.day_of_week != now.weekday() or schedule.hour != now.hour:
+        if schedule.hour != now.hour or not models.schedule_fires_on(
+                schedule.day_of_week, schedule.week_of_month, now):
             continue
         if schedule.last_fired_at and schedule.last_fired_at >= start_of_hour:
             continue  # already handled this hour's slot

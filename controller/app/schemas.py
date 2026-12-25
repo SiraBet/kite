@@ -734,6 +734,9 @@ class ScheduleCreate(BaseModel):
     name: str
     team: str = ""
     day_of_week: int  # 0=Monday .. 6=Sunday
+    # 1-4, or -1 for the last: that weekday's occurrence in each month.
+    # None fires every week. See models.schedule_fires_on.
+    week_of_month: Optional[int] = None
     hour: int          # 0-23, UTC
     ticket_id: Optional[str] = None
     scope: str = "os"
@@ -747,6 +750,8 @@ class ScheduleUpdate(BaseModel):
     name: Optional[str] = None
     team: Optional[str] = None
     day_of_week: Optional[int] = None
+    # Sending null switches a monthly schedule back to every week.
+    week_of_month: Optional[int] = None
     hour: Optional[int] = None
     ticket_id: Optional[str] = None
     enabled: Optional[bool] = None
@@ -763,6 +768,7 @@ class ScheduleOut(BaseModel):
     scope: Optional[str] = "os"
     severity_filter: Optional[str] = ""
     day_of_week: int
+    week_of_month: Optional[int] = None
     hour: int
     enabled: bool
     ticket_id: Optional[str] = None

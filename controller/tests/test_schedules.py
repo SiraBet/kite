@@ -324,3 +324,90 @@ def test_schedule_rollout_is_validated_and_returned(client, logged_in):
     assert client.post("/schedules", json=base).json()["rollout"] == "parallel"
     assert client.patch(f"/schedules/{created['id']}", json={"rollout": "nope"}).status_code == 400
     assert client.patch(f"/schedules/{created['id']}", json={"rollout": "parallel"}).json()["rollout"] == "parallel"
+
+
+# ---------- monthly rules: "2nd Tuesday" and friends ----------
+
+def test_the_monthly_rule_picks_the_right_day():
+    from datetime import date
+    # December 2026: Tuesdays fall on the 1st, 8th, 15th, 22nd and 29th.
+    tuesdays = [date(2026, 12, d) for d in (1, 8, 15, 22, 29)]
+    for week, expected in ((1, 1), (2, 8), (3, 15), (4, 22), (models.WEEK_LAST, 29)):
+        fires = [d.day for d in tuesdays if models.schedule_fires_on(1, week, d)]
+        assert fires == [expected], (week, fires)
+    # Every week matches every Tuesday, and no rule matches a Wednesday.
+    assert all(models.schedule_fires_on(1, None, d) for d in tuesdays)
+    assert not any(models.schedule_fires_on(1, w, date(2026, 12, 9)) for w in (None, *models.SCHEDULE_WEEKS))
+    # The last Tuesday of a month with four of them is the 4th.
+    assert models.schedule_fires_on(1, models.WEEK_LAST, date(2027, 2, 23))
+
+
+def test_patch_tuesday_is_the_second_tuesday_every_month_of_a_year():
+    from datetime import date, timedelta
+    day = date(2027, 1, 1)
+    hits = []
+    while day.year == 2027:
+        if models.schedule_fires_on(1, 2, day):
+            hits.append(day)
+        day += timedelta(days=1)
+    assert len(hits) == 12
+    assert all(d.weekday() == 1 and 8 <= d.day <= 14 for d in hits)
+
+
+def _freeze_scheduler_clock(monkeypatch, when):
+    class Frozen(datetime):
+        @classmethod
+        def utcnow(cls):
+            return when
+    monkeypatch.setattr(scheduler, "datetime", Frozen)
+
+
+def test_a_monthly_schedule_fires_only_in_its_week(db, monkeypatch):
+    _seed_checklist(db)
+    set_setting(db, "require_ticket", "false")
+    host, _ = make_host(db)
+    # Earlier tests leave weekly Tuesday 03:00 schedules behind; only this one should count.
+    db.query(models.Schedule).update({"enabled": False})
+    sched = models.Schedule(name="Patch Tuesday", team="", day_of_week=1, week_of_month=2,
+                            hour=3, created_by="tester")
+    db.add(sched)
+    db.commit()
+
+    # The 1st Tuesday of December 2026, at the right hour: not this one.
+    _freeze_scheduler_clock(monkeypatch, datetime(2026, 12, 1, 3, 10))
+    scheduler.run_scheduler_pass(db)
+    assert db.query(models.Job).filter(models.Job.host_id == host.id).count() == 0
+
+    # The 2nd Tuesday: this one.
+    _freeze_scheduler_clock(monkeypatch, datetime(2026, 12, 8, 3, 10))
+    scheduler.run_scheduler_pass(db)
+    assert db.query(models.Job).filter(models.Job.host_id == host.id).count() == 1
+
+
+def test_week_of_month_is_validated_returned_and_can_be_cleared(client, logged_in, db):
+    logged_in(role="admin", username="sch-admin-monthly")
+    base = {"name": "Monthly", "day_of_week": 1, "hour": 3}
+    for bad in (0, 5, -2):
+        resp = client.post("/schedules", json=dict(base, week_of_month=bad))
+        assert resp.status_code == 400, bad
+
+    created = client.post("/schedules", json=dict(base, week_of_month=2))
+    assert created.status_code == 200
+    assert created.json()["week_of_month"] == 2
+    audit = db.query(models.AuditLog).filter(models.AuditLog.action == "schedule_created") \
+        .order_by(models.AuditLog.id.desc()).first()
+    assert "2nd Tuesday of the month" in audit.detail
+
+    sid = created.json()["id"]
+    assert client.patch(f"/schedules/{sid}", json={"week_of_month": 9}).status_code == 400
+    last = client.patch(f"/schedules/{sid}", json={"week_of_month": -1})
+    assert last.json()["week_of_month"] == -1
+    weekly = client.patch(f"/schedules/{sid}", json={"week_of_month": None})
+    assert weekly.status_code == 200
+    assert weekly.json()["week_of_month"] is None
+
+
+def test_a_schedule_made_without_a_week_stays_weekly(client, logged_in):
+    logged_in(role="admin", username="sch-admin-weekly")
+    body = client.post("/schedules", json={"name": "Weekly", "day_of_week": 1, "hour": 3}).json()
+    assert body["week_of_month"] is None

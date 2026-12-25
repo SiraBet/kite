@@ -277,7 +277,15 @@ def t_get_run(api, a):
 
 def t_list_schedules(api, a):
     days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-    return [{**s, "day": days[s["day_of_week"]], "time_utc": f"{s['hour']:02d}:00"} for s in api.get("/schedules")]
+    weeks = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th", -1: "last"}
+
+    def repeats(s):
+        day = days[s["day_of_week"]]
+        week = s.get("week_of_month")
+        return f"every {day}" if week is None else f"{weeks.get(week, week)} {day} of the month"
+
+    return [{**s, "day": days[s["day_of_week"]], "repeats": repeats(s), "time_utc": f"{s['hour']:02d}:00"}
+            for s in api.get("/schedules")]
 
 
 def t_recent_activity(api, a):
