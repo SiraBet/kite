@@ -47,7 +47,7 @@ to the same contract.
 | Change control | Checklists always; tickets, maintenance windows and ITSM webhook optional |
 | Observability | `/metrics` (Prometheus), structured logs, stuck-stage detection |
 | Notifications | Webhook, Slack, SMTP |
-| Scheduling | Weekly recurring runs |
+| Scheduling | Weekly, or one weekday of the month (Patch Tuesday) |
 | Risk | Per-host pending updates with severity; runs restrictable to a severity band |
 | Containers | Docker/Podman/nerdctl inventory with drift detection; compose services updatable and rollback-capable per run |
 | Tests | 819 controller, 142 Linux agent, 95 Windows agent, lint clean, all green in CI |
@@ -117,8 +117,10 @@ Stated plainly rather than left to be discovered.
 - **No `.deb` package or apt repository for the agent.** RPM packaging
   and a signed dnf repo exist; Debian-family hosts install manually via
   `install-debian.sh`, and agent self-update is therefore dnf-only.
-- **Schedules are weekly.** Day-of-week plus hour, in UTC. A true
-  "nth weekday of the month" Patch Tuesday rule is not implemented.
+- **Schedules are in UTC.** A weekday and an hour, every week or on the
+  1st to 4th or last of that weekday in a month. There is no time zone
+  per schedule, so a local-time window moves by an hour across daylight
+  saving changes.
 - **No macOS agent.**
 - **Checklist items cannot be reordered.** Order is insertion order;
   delete and re-add to change it.
@@ -235,7 +237,6 @@ each needs leader election or a shared lock first.
 - A browser pass over the console, and screenshots in the README.
 - `.deb` packaging and an apt repository, which also unlocks agent
   self-update on Debian-family hosts.
-- Monthly and "nth weekday" schedule rules.
 - Checklist reordering.
 - LDAP group-to-role mapping.
 - A macOS agent.

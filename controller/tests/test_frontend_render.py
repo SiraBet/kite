@@ -481,6 +481,20 @@ def test_schedule_rows_show_their_scope(js):
     assert "OS weekly" in html
 
 
+def test_a_monthly_schedule_says_which_week(js):
+    schedules = [{"id": 1, "name": "Patch Tuesday", "team": "", "day_of_week": 1, "week_of_month": 2,
+                  "hour": 3, "enabled": True, "ticket_id": None, "created_by": "dev",
+                  "last_fired_at": None, "scope": "os"},
+                 {"id": 2, "name": "Month end", "team": "", "day_of_week": 4, "week_of_month": -1,
+                  "hour": 22, "enabled": True, "ticket_id": None, "created_by": "dev",
+                  "last_fired_at": None, "scope": "os"}]
+    html = _render(js, "renderSchedules",
+                   {"user": ADMIN, "schedules": schedules, "tickets": [], "fleet": HOSTS})
+    assert "Monthly · 2nd Tuesday" in html
+    assert "Monthly · Last Friday" in html
+    assert 'id="new-sched-week"' in html
+
+
 def test_a_schedule_without_a_scope_reads_as_os(js):
     """Schedules created before scopes existed have none; they patched
     the OS, and must keep saying so."""

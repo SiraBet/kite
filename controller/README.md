@@ -809,9 +809,10 @@ Four independent gaps closed in this phase:
   UI filter. A group a rule names can't be deleted until the rule is
   changed, and a removed machine stays named in a rule rather than
   turning it into an every-machine rule.
-- **Scheduled / recurring patching** — Schedules tab. Weekly only for
-  now (day-of-week + hour, UTC) — a real "Nth weekday of the month" rule
-  (actual Patch Tuesday) isn't built yet. A background loop
+- **Scheduled / recurring patching** — Schedules tab. A weekday and an
+  hour (UTC), either every week or on one occurrence of that weekday in
+  each month: the 1st to 4th, or the last (`week_of_month` 1-4 or -1).
+  The 2nd Tuesday is Microsoft's Patch Tuesday. A background loop
   (`SCHEDULER_INTERVAL_SECONDS`, default 300s) checks every enabled
   schedule against the current UTC day/hour and starts a real run — same
   Job/JobStage machinery as a human clicking "Patch this host" — for

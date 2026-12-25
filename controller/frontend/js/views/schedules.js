@@ -29,14 +29,14 @@ function renderSchedules(){
         <div>Schedule</div><div>Scope</div><div>Fires (UTC)</div><div>Hosts</div><div>Next run</div><div>Last fired</div><div>State</div><div></div>
       </div>
       ${state.schedules.map(s=>{
-        const next = scheduleNextFire(s.day_of_week, s.hour);
+        const next = scheduleNextFire(s.day_of_week, s.hour, s.week_of_month);
         const hosts = (state.fleet||[]).filter(f => !s.team || f.team===s.team).length;
         return `
         <div class="panel-row" style="grid-template-columns:1.4fr 0.95fr 1.1fr 0.6fr 0.95fr 0.95fr 92px 34px">
           <div><div class="mono" style="font-weight:500;font-size:12px">${esc(s.name)}</div>
             <div class="host-sub">${esc(s.team||'all teams')} &middot; ${s.severity_filter?esc(s.severity_filter)+' only':'all updates'} &middot; ${s.rollout==='one_at_a_time'?'one machine at a time':'every machine at once'}${s.ticket_id?` &middot; ${esc(s.ticket_id)}`:''}</div></div>
           <div>${scheduleScopeBadge(s.scope)}</div>
-          <div class="mono secondary" style="font-size:11.5px">Weekly · ${DAY_NAMES[s.day_of_week]} ${String(s.hour).padStart(2,'0')}:00</div>
+          <div class="mono secondary" style="font-size:11.5px">${esc(scheduleCadence(s.day_of_week, s.week_of_month))} ${String(s.hour).padStart(2,'0')}:00</div>
           <div class="mono" style="font-size:11.5px">${hosts}</div>
           <div class="mono" style="font-size:11.5px">${s.enabled ? untilTime(next.toISOString()) : '— off'}</div>
           <div class="secondary" style="font-size:11px">${s.last_fired_at ? fmtTs(s.last_fired_at) : 'never'}</div>
@@ -58,6 +58,10 @@ function renderSchedules(){
           </select>
         </div>
         <div class="field-row">
+          <select id="new-sched-week" class="grow" title="Every week, or one of that weekday in each month. Patch Tuesday is the 2nd Tuesday.">
+            <option value="">Every week</option>
+            ${SCHEDULE_WEEKS.map(([v,label])=>`<option value="${v}">${label} of the month</option>`).join('')}
+          </select>
           <select id="new-sched-day" class="grow">
             ${DAY_NAMES.map((d,i)=>`<option value="${i}">${d}</option>`).join('')}
           </select>
@@ -102,14 +106,34 @@ function scheduleTeamOptions(){
   return state.fleet ? [...new Set(state.fleet.map(f=>f.team).filter(Boolean))].sort() : [];
 }
 const DAY_NAMES = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
-// Next UTC occurrence of a weekly (day_of_week 0=Mon..6=Sun, hour) slot.
-function scheduleNextFire(dow, hour){
+// Schedule.week_of_month values, as in app/models.py (-1 = the last).
+const SCHEDULE_WEEKS = [[1,'1st'],[2,'2nd'],[3,'3rd'],[4,'4th'],[-1,'Last']];
+// "Every Tuesday", or "Monthly · 2nd Tuesday".
+function scheduleCadence(dow, week){
+  if(week === null || week === undefined) return `Weekly · ${DAY_NAMES[dow]}`;
+  const found = SCHEDULE_WEEKS.find(([v]) => v === week);
+  return `Monthly · ${found ? found[1] : week} ${DAY_NAMES[dow]}`;
+}
+// Same rule as models.schedule_fires_on: the weekday, and when week is
+// set, that occurrence of it in the month.
+function scheduleFiresOn(d, dow, week){
+  if(d.getUTCDay() !== (dow + 1) % 7) return false;   // Mon(0)->1 … Sun(6)->0, matching getUTCDay
+  if(week === null || week === undefined) return true;
+  if(week === -1){
+    const later = new Date(d.getTime()); later.setUTCDate(later.getUTCDate() + 7);
+    return later.getUTCMonth() !== d.getUTCMonth();
+  }
+  return Math.floor((d.getUTCDate() - 1) / 7) + 1 === week;
+}
+// Next UTC occurrence of a schedule's slot (day_of_week 0=Mon..6=Sun,
+// hour, optional week_of_month). A monthly rule matches within six weeks.
+function scheduleNextFire(dow, hour, week){
   const now = new Date();
-  const jsTarget = (dow + 1) % 7;   // Mon(0)->1 … Sun(6)->0, matching getUTCDay
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, 0, 0));
-  let add = (jsTarget - d.getUTCDay() + 7) % 7;
-  if(add === 0 && d.getTime() <= now.getTime()) add = 7;
-  d.setUTCDate(d.getUTCDate() + add);
+  for(let i = 0; i < 43; i++){
+    if(d.getTime() > now.getTime() && scheduleFiresOn(d, dow, week)) return d;
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
   return d;
 }
 // "Cron as a picture": every enabled schedule firing within 24h, placed
@@ -118,7 +142,7 @@ function scheduleNextFire(dow, hour){
 function renderScheduleStrip(){
   const now = Date.now();
   const soon = (state.schedules||[]).filter(s=>s.enabled)
-    .map(s => ({s, at: scheduleNextFire(s.day_of_week, s.hour)}))
+    .map(s => ({s, at: scheduleNextFire(s.day_of_week, s.hour, s.week_of_month)}))
     .filter(x => x.at.getTime() - now <= 24*3600*1000)
     .sort((a,b) => a.at - b.at);
   if(!soon.length) return `<div class="card" style="margin-bottom:14px"><p class="card-help" style="margin:0">Nothing scheduled to fire in the next 24 hours.</p></div>`;
@@ -141,6 +165,8 @@ async function createScheduleHandler(){
   const name = document.getElementById('new-sched-name').value.trim();
   const team = document.getElementById('new-sched-team').value.trim();
   const day_of_week = parseInt(document.getElementById('new-sched-day').value, 10);
+  const weekValue = document.getElementById('new-sched-week').value;
+  const week_of_month = weekValue === '' ? null : parseInt(weekValue, 10);
   const hour = parseInt(document.getElementById('new-sched-hour').value, 10);
   const scope = document.getElementById('new-sched-scope').value;
   const severity_filter = scope === 'containers' ? '' : document.getElementById('new-sched-severity').value;
@@ -154,7 +180,7 @@ async function createScheduleHandler(){
     // against whatever hosts are in its team, and each host runs
     // different things. Every updatable container on each host is
     // resolved at fire time.
-    await api.createSchedule({ name, team, day_of_week, hour, ticket_id, scope, severity_filter, rollout });
+    await api.createSchedule({ name, team, day_of_week, week_of_month, hour, ticket_id, scope, severity_filter, rollout });
     await loadSchedules();
     toast(`${name} scheduled.`, 'success');
   }catch(e){ errEl.innerHTML = errorBanner(e.message); }

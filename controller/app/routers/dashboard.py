@@ -119,6 +119,7 @@ class UpcomingSchedule(BaseModel):
     name: str
     team: str
     day_name: str
+    week_of_month: Optional[int] = None
     hour: int
     next_fire: datetime
     host_count: int
@@ -294,18 +295,22 @@ def _recent_runs(db: Session) -> List[RecentRun]:
 
 def _next_fire(schedule: models.Schedule, now: datetime) -> datetime:
     """
-    Next UTC datetime this weekly schedule fires. Mirrors the matching
-    rule in app/scheduler.py: same weekday, same hour, and a slot is
-    considered handled once last_fired_at lands inside it.
+    Next UTC datetime this schedule fires. Mirrors the matching rule in
+    app/scheduler.py (models.schedule_fires_on, at the schedule's hour),
+    and a slot is considered handled once last_fired_at lands inside it.
+    A monthly rule always matches within six weeks, so the walk ends.
     """
-    days_ahead = (schedule.day_of_week - now.weekday()) % 7
-    candidate = (now + timedelta(days=days_ahead)).replace(
-        hour=schedule.hour, minute=0, second=0, microsecond=0)
-    start_of_slot = candidate
-    already_fired = schedule.last_fired_at is not None and schedule.last_fired_at >= start_of_slot
-    if candidate < now or already_fired:
-        candidate += timedelta(days=7)
-    return candidate
+    start = now.replace(hour=schedule.hour, minute=0, second=0, microsecond=0)
+    for days_ahead in range(0, 43):
+        candidate = start + timedelta(days=days_ahead)
+        if not models.schedule_fires_on(schedule.day_of_week, schedule.week_of_month, candidate):
+            continue
+        if candidate < now:
+            continue
+        if schedule.last_fired_at is not None and schedule.last_fired_at >= candidate:
+            continue
+        return candidate
+    raise ValueError(f"schedule {schedule.id} has no fire time in the next six weeks")
 
 
 def _container_summary(db: Session) -> ContainerSummary:
@@ -470,7 +475,7 @@ def get_dashboard(db: Session = Depends(get_db), user: models.User = Depends(get
         (
             UpcomingSchedule(
                 id=s.id, name=s.name, team=s.team or "",
-                day_name=models.DAY_NAMES[s.day_of_week], hour=s.hour,
+                day_name=models.DAY_NAMES[s.day_of_week], week_of_month=s.week_of_month, hour=s.hour,
                 next_fire=_next_fire(s, now),
                 host_count=team_sizes[s.team] if s.team else len(hosts),
             )

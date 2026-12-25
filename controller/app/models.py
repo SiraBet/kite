@@ -7,7 +7,7 @@ host, reported back over the agent API) or 'controller' (runs here, e.g.
 the Proxmox snapshot, which needs hypervisor access the agent never has).
 The job engine (see jobs_engine.py) walks this sequence per job.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import Column, Integer, String, DateTime, Boolean, ForeignKey, Index, Text, UniqueConstraint, text
 from sqlalchemy.orm import relationship, declarative_base
@@ -386,13 +386,44 @@ class ChecklistItem(Base):
 
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]  # index == Schedule.day_of_week
 
+# Schedule.week_of_month: which occurrence of the weekday in a month a
+# schedule fires on. NULL fires every week. Microsoft's Patch Tuesday is
+# the 2nd Tuesday; "last" covers the end-of-month windows some teams use.
+# There is no "5th": it exists in some months and not others, so a
+# schedule on it would silently skip most of the year.
+WEEK_LAST = -1
+SCHEDULE_WEEKS = (1, 2, 3, 4, WEEK_LAST)
+WEEK_ORDINALS = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th", WEEK_LAST: "last"}
+
+
+def schedule_fires_on(day_of_week, week_of_month, when) -> bool:
+    """Whether a schedule's day rule matches the date of `when` (UTC).
+    The one place the rule lives: app/scheduler.py fires by it and the
+    dashboard's next-fire time is computed from it."""
+    if when.weekday() != day_of_week:
+        return False
+    if week_of_month is None:
+        return True
+    if week_of_month == WEEK_LAST:
+        return (when + timedelta(days=7)).month != when.month
+    return (when.day - 1) // 7 + 1 == week_of_month
+
+
+def describe_cadence(day_of_week, week_of_month) -> str:
+    """'every Tuesday', or '2nd Tuesday of the month'."""
+    day = DAY_NAMES[day_of_week]
+    if week_of_month is None:
+        return f"every {day}"
+    return f"{WEEK_ORDINALS[week_of_month]} {day} of the month"
+
 
 class Schedule(Base):
     """
     Recurring patch runs — "patch Tuesday, automatically."
-    Weekly only for now (day_of_week + hour, UTC) — a specific "Nth
-    weekday of the month" rule (real Patch Tuesday) is a real gap, not
-    implemented yet. See app/scheduler.py for how this actually fires.
+    A weekday and an hour, UTC, every week or on one occurrence of that
+    weekday in each month (week_of_month: 2 + Tuesday is the real Patch
+    Tuesday). See schedule_fires_on above for the rule and
+    app/scheduler.py for how it fires.
 
     No human is present to click checklist boxes when this fires, so a
     scheduled run auto-confirms the current ChecklistItem template with
@@ -408,6 +439,8 @@ class Schedule(Base):
     name = Column(String, nullable=False)
     team = Column(String, default="")  # '' = every host regardless of team
     day_of_week = Column(Integer, nullable=False)  # 0=Monday .. 6=Sunday
+    # 1-4, or WEEK_LAST: which of that weekday in the month. NULL = every week.
+    week_of_month = Column(Integer, nullable=True)
     hour = Column(Integer, nullable=False)         # 0-23, UTC
     enabled = Column(Boolean, default=True)
     ticket_id = Column(String, nullable=True)
