@@ -114,9 +114,10 @@ Stated plainly rather than left to be discovered.
   replication, and the three background loops assume a single instance.
   Running two controllers needs the Postgres option below plus leader
   election.
-- **No `.deb` package or apt repository for the agent.** RPM packaging
-  and a signed dnf repo exist; Debian-family hosts install manually via
-  `install-debian.sh`, and agent self-update is therefore dnf-only.
+- **No apt repository for the agent.** RPM packaging and a signed dnf
+  repo exist. A `.deb` can be built (`agent-linux/packaging/build-deb.sh`)
+  but is copied to hosts by hand, and Debian-family agents update
+  themselves from the controller's agent bundle rather than through apt.
 - **Schedules are in UTC.** A weekday and an hour, every week or on the
   1st to 4th or last of that weekday in a month. There is no time zone
   per schedule, so a local-time window moves by an hour across daylight
@@ -235,8 +236,8 @@ each needs leader election or a shared lock first.
 ### Smaller items
 
 - A browser pass over the console, and screenshots in the README.
-- `.deb` packaging and an apt repository, which also unlocks agent
-  self-update on Debian-family hosts.
+- An apt repository for the agent's `.deb`, signed by the controller as
+  its dnf repo is, so Debian-family agents install and update through apt.
 - Checklist reordering.
 - LDAP group-to-role mapping.
 - A macOS agent.

@@ -1,0 +1,15 @@
+Package: kite-agent
+Version: @VERSION@-1
+Architecture: all
+Maintainer: kite <kite@localhost>
+Depends: python3 (>= 3.6), python3-requests
+Section: admin
+Priority: optional
+Homepage: https://github.com/SiraBet/kite
+Description: kite fleet patch-management agent
+ Agent for the kite fleet patch-management console. Polls a controller
+ for patch jobs (preflight checks, apt holds, apt-get upgrade, reboot
+ handling, health check) and runs them locally as root.
+ .
+ Enrolment (pairing with a controller) happens after install: see the
+ "Next steps" printed at the end of installation, or the project README.

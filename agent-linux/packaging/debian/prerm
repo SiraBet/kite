@@ -1,0 +1,8 @@
+#!/bin/sh
+# Full removal (not an upgrade): stop and disable the agent before its files go.
+set -e
+if [ "$1" = "remove" ]; then
+  systemctl stop kite-agent >/dev/null 2>&1 || true
+  systemctl disable kite-agent >/dev/null 2>&1 || true
+fi
+exit 0

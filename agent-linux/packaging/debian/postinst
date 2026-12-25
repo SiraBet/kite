@@ -1,0 +1,78 @@
+#!/bin/sh
+# kite-agent's Debian/Ubuntu postinst: the counterpart of %post in
+# kite-agent.spec. dpkg runs it with `configure`, and with the version
+# being upgraded from as $2 (empty on a fresh install).
+set -e
+
+case "$1" in
+  configure) ;;
+  *) exit 0 ;;
+esac
+
+systemctl daemon-reload >/dev/null 2>&1 || true
+
+if [ -z "${2:-}" ]; then
+  # Fresh install. Two ways to enrol right here, both through environment
+  # variables, which apt-get and dpkg pass on to this script:
+  #   - KITE_CONTROLLER + KITE_TOKEN   (one-time token, tightest scope)
+  #   - KITE_CONTROLLER + KITE_SECRET  (the controller's shared enrolment
+  #     secret; KITE_HOSTNAME too, or this host's own hostname)
+  # A failed enrolment must not fail the install: dpkg would leave the
+  # package half-configured with its files already in place. So every
+  # step below falls through to the manual instructions instead.
+  AUTO_ENROLL=0
+  if [ -n "${KITE_CONTROLLER:-}" ] && [ -n "${KITE_TOKEN:-}" ]; then
+    echo "kite-agent: KITE_TOKEN set, enrolling automatically..."
+    set -- --controller "$KITE_CONTROLLER" --token "$KITE_TOKEN"
+    AUTO_ENROLL=1
+  elif [ -n "${KITE_CONTROLLER:-}" ] && [ -n "${KITE_SECRET:-}" ]; then
+    HOSTNAME_TO_USE="${KITE_HOSTNAME:-$(hostname)}"
+    echo "kite-agent: KITE_SECRET set, enrolling as '$HOSTNAME_TO_USE'..."
+    set -- --controller "$KITE_CONTROLLER" --secret "$KITE_SECRET" --hostname "$HOSTNAME_TO_USE"
+    [ -n "${KITE_TEAM:-}" ] && set -- "$@" --team "$KITE_TEAM"
+    [ -n "${KITE_ROLE:-}" ] && set -- "$@" --role "$KITE_ROLE"
+    AUTO_ENROLL=1
+  fi
+  if [ "$AUTO_ENROLL" -eq 1 ]; then
+    [ -n "${KITE_OS_FAMILY:-}" ] && set -- "$@" --os-family "$KITE_OS_FAMILY"
+    [ -n "${KITE_VMID:-}" ] && set -- "$@" --vmid "$KITE_VMID"
+    [ -n "${KITE_INSECURE:-}" ] && set -- "$@" --insecure
+    [ -n "${KITE_CA_CERT:-}" ] && set -- "$@" --ca-cert "$KITE_CA_CERT"
+    [ -n "${KITE_CA_FINGERPRINT:-}" ] && set -- "$@" --ca-fingerprint "$KITE_CA_FINGERPRINT"
+    if python3 /opt/kite-agent/enroll.py "$@"; then
+      systemctl enable --now kite-agent >/dev/null 2>&1 || true
+      echo "kite-agent: enrolled and started."
+    else
+      echo ""
+      echo "kite-agent: auto-enroll FAILED (bad or expired credential, or controller unreachable)."
+      echo "Enroll by hand once you have a working credential:"
+      echo "  python3 /opt/kite-agent/enroll.py --controller <controller-url> --token <token>"
+      echo "  systemctl enable --now kite-agent"
+    fi
+  else
+    echo ""
+    echo "=== kite-agent installed ==="
+    echo "With the controller's default self-signed certificate, add the console's"
+    echo "--ca-fingerprint <sha256> (enroll.py) / KITE_CA_FINGERPRINT=<sha256>"
+    echo "(apt-get install) below: the controller's CA is checked, then pinned."
+    echo "Next steps:"
+    echo "  1. Get a one-time enrollment token: the controller's console, Fleet -> Add machine"
+    echo "  2. python3 /opt/kite-agent/enroll.py --controller https://<controller> --token <token> --ca-fingerprint <sha256>"
+    echo "  3. systemctl enable --now kite-agent"
+    echo ""
+    echo "  Or enrol at install time:"
+    echo "     sudo KITE_CONTROLLER=https://<controller> KITE_TOKEN=<token> apt-get install -y ./kite-agent_*_all.deb"
+  fi
+else
+  # Upgrade. /etc/kite/agent.conf is written at enrolment and isn't part
+  # of the package, so it survives. Restart a running agent so the new
+  # agent.py takes effect, but not when the agent itself is running this
+  # apt (its self-update or a patch run): restarting the service would
+  # stop everything it started, this apt included, mid-transaction. The
+  # agent restarts itself once apt has finished.
+  if ! grep -q 'kite-agent\.service' /proc/self/cgroup 2>/dev/null; then
+    systemctl try-restart kite-agent >/dev/null 2>&1 || true
+  fi
+  echo "kite-agent upgraded from $2. Existing enrollment preserved."
+fi
+exit 0

@@ -1,0 +1,9 @@
+#!/bin/sh
+# After removal the unit file is gone: let systemd forget it. The
+# enrolment in /etc/kite and the state in /var/lib/kite aren't the
+# package's files, so they stay, as the RPM leaves them.
+set -e
+case "$1" in
+  remove|purge) systemctl daemon-reload >/dev/null 2>&1 || true ;;
+esac
+exit 0
