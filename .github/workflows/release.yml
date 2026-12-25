@@ -26,7 +26,9 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Pinned: the image the last good release was built on (see the
+    # GITHUB_PATH note below).
+    runs-on: ubuntu-24.04
     # Rocky matches the agent's target and gives rpmbuild/rpm-sign/dnf the
     # same environment the RPM will actually be installed on.
     container: rockylinux:9
@@ -45,7 +47,10 @@ jobs:
           set -eux
           curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tgz
           tar -C /usr/local -xzf /tmp/go.tgz
-          echo "/usr/local/go/bin" >> "$GITHUB_PATH"
+          # Linked rather than added through GITHUB_PATH: with a GITHUB_PATH
+          # entry, the next step in this container failed to find sh on an
+          # ubuntu-26.04 runner. /usr/local/bin is already on the image's PATH.
+          ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
       - name: Check the tag
         run: |
           case "$RELEASE_TAG" in
@@ -67,7 +72,7 @@ jobs:
 
   release:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write   # create the GitHub Release and upload assets
     steps:
