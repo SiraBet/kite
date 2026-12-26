@@ -22,6 +22,10 @@ def _configure(db, **overrides):
     set_setting(db, "ldap_user_base_dn", "ou=people,dc=example,dc=com")
     set_setting(db, "ldap_user_filter", "(uid={username})")
     set_setting(db, "ldap_default_role", "operator")
+    # The test database is shared by the whole run, so a mapping one test
+    # sets must not carry into the next.
+    set_setting(db, "ldap_group_roles", "")
+    set_setting(db, "ldap_group_attribute", "memberOf")
     for k, v in overrides.items():
         set_setting(db, k, v)
 
@@ -201,7 +205,7 @@ def test_login_local_user_never_touches_ldap(db, client):
     from conftest import make_user
     _configure(db)
     make_user(db, "local-1", "operator", password="localpass123")
-    with patch("app.ldap_auth.authenticate") as mock_ldap:
+    with patch("app.ldap_auth.directory_sign_in") as mock_ldap:
         resp = client.post("/auth/login", json={"username": "local-1", "password": "localpass123"})
     assert resp.status_code == 200
     assert mock_ldap.call_count == 0
@@ -209,7 +213,7 @@ def test_login_local_user_never_touches_ldap(db, client):
 
 def test_login_unknown_username_tries_ldap_and_provisions_on_success(db, client):
     _configure(db, ldap_default_role="lead")
-    with patch("app.ldap_auth.authenticate", return_value=True):
+    with patch("app.ldap_auth.directory_sign_in", return_value=[]):
         resp = client.post("/auth/login", json={"username": "newldapuser", "password": "whatever"})
     assert resp.status_code == 200
     assert resp.json()["role"] == "lead"
@@ -220,16 +224,16 @@ def test_login_unknown_username_tries_ldap_and_provisions_on_success(db, client)
 
 def test_login_ldap_failure_gives_generic_401(db, client):
     _configure(db)
-    with patch("app.ldap_auth.authenticate", return_value=False):
+    with patch("app.ldap_auth.directory_sign_in", return_value=None):
         resp = client.post("/auth/login", json={"username": "nobody", "password": "wrong"})
     assert resp.status_code == 401
 
 
 def test_login_existing_ldap_user_reauthenticates_every_time_not_cached(db, client):
     _configure(db)
-    with patch("app.ldap_auth.authenticate", return_value=True):
+    with patch("app.ldap_auth.directory_sign_in", return_value=[]):
         client.post("/auth/login", json={"username": "repeatuser", "password": "first-pw"})
-    with patch("app.ldap_auth.authenticate", return_value=False) as mock_ldap:
+    with patch("app.ldap_auth.directory_sign_in", return_value=None) as mock_ldap:
         resp = client.post("/auth/login", json={"username": "repeatuser", "password": "changed-pw"})
     assert mock_ldap.call_count == 1
     assert resp.status_code == 401  # no locally-cached password ever lets this succeed instead
@@ -242,13 +246,13 @@ def test_login_existing_ldap_user_reauthenticates_every_time_not_cached(db, clie
 
 def test_login_with_different_case_reuses_the_account_and_its_role(db, client):
     _configure(db, ldap_default_role="operator")
-    with patch("app.ldap_auth.authenticate", return_value=True):
+    with patch("app.ldap_auth.directory_sign_in", return_value=[]):
         assert client.post("/auth/login", json={"username": "casey", "password": "pw"}).status_code == 200
     account = db.query(models.User).filter(models.User.username == "casey").one()
     account.role = "viewer"   # an admin restricts the account
     db.commit()
 
-    with patch("app.ldap_auth.authenticate", return_value=True):
+    with patch("app.ldap_auth.directory_sign_in", return_value=[]):
         resp = client.post("/auth/login", json={"username": "CASEY", "password": "pw"})
     assert resp.status_code == 200
     assert (resp.json()["username"], resp.json()["role"]) == ("casey", "viewer")
@@ -257,7 +261,7 @@ def test_login_with_different_case_reuses_the_account_and_its_role(db, client):
 
 def test_first_ldap_login_stores_the_username_in_lower_case(db, client):
     _configure(db)
-    with patch("app.ldap_auth.authenticate", return_value=True) as mock_ldap:
+    with patch("app.ldap_auth.directory_sign_in", return_value=[]) as mock_ldap:
         resp = client.post("/auth/login", json={"username": "  Jordan.Lee ", "password": "pw"})
     assert resp.status_code == 200
     assert resp.json()["username"] == "jordan.lee"
@@ -269,7 +273,7 @@ def test_local_account_matched_by_case_still_checks_its_own_password(db, client)
     from conftest import make_user
     _configure(db)
     make_user(db, "LocalMixed", "admin", password="localpass123")
-    with patch("app.ldap_auth.authenticate", return_value=True) as mock_ldap:
+    with patch("app.ldap_auth.directory_sign_in", return_value=[]) as mock_ldap:
         wrong = client.post("/auth/login", json={"username": "localmixed", "password": "not-the-password"})
         right = client.post("/auth/login", json={"username": "localmixed", "password": "localpass123"})
     assert wrong.status_code == 401
@@ -290,7 +294,7 @@ def test_accounts_that_already_differ_only_by_case_stay_separate(db, client):
 
 def test_change_password_rejected_for_ldap_user(db, client):
     _configure(db)
-    with patch("app.ldap_auth.authenticate", return_value=True):
+    with patch("app.ldap_auth.directory_sign_in", return_value=[]):
         client.post("/auth/login", json={"username": "ldapchange", "password": "pw"})
     resp = client.post("/auth/change-password", json={"current_password": "pw", "new_password": "newpassword123"})
     assert resp.status_code == 400
@@ -298,7 +302,7 @@ def test_change_password_rejected_for_ldap_user(db, client):
 
 def test_admin_reset_password_rejected_for_ldap_user(db, client, logged_in):
     _configure(db)
-    with patch("app.ldap_auth.authenticate", return_value=True):
+    with patch("app.ldap_auth.directory_sign_in", return_value=[]):
         c2 = client  # same shared client — provision then switch sessions below
         c2.post("/auth/login", json={"username": "ldapreset", "password": "pw"})
     target = db.query(models.User).filter(models.User.username == "ldapreset").first()
@@ -306,3 +310,130 @@ def test_admin_reset_password_rejected_for_ldap_user(db, client, logged_in):
     logged_in(role="admin", username="ldap-admin-1")  # logs the shared client back in as this admin
     resp = client.post(f"/users/{target.id}/reset-password")
     assert resp.status_code == 400
+
+
+# ---------- group-to-role mapping ----------
+# With ldap_group_roles set the directory decides each user's role, every
+# sign-in, and a user in none of the mapped groups is refused.
+
+ADMINS = "cn=kite-admins,ou=groups,dc=example,dc=com"
+OPS = "cn=kite-ops,ou=groups,dc=example,dc=com"
+MAPPING = f"admin: {ADMINS}\noperator: {OPS}"
+
+
+class _GroupEntry(_FakeEntry):
+    def __init__(self, dn, groups):
+        super().__init__(dn)
+        self.entry_attributes_as_dict = {"memberOf": groups}
+
+
+def test_parse_group_roles_reads_lines_and_skips_comments():
+    text = f"# who may sign in\n\nADMIN : CN=Kite-Admins, OU=Groups,DC=example,DC=com\nviewer: {OPS}\n"
+    assert ldap_auth.parse_group_roles(text) == [("admin", ADMINS), ("viewer", OPS)]
+
+
+def test_parse_group_roles_names_the_bad_line():
+    for bad in ("superuser: cn=x,dc=example", "admin cn=x,dc=example", "admin: not-a-dn"):
+        try:
+            ldap_auth.parse_group_roles(f"operator: {OPS}\n{bad}")
+        except ValueError as e:
+            assert "line 2" in str(e)
+        else:
+            raise AssertionError(bad)
+
+
+def test_the_highest_mapped_role_wins_and_dns_match_however_spelled():
+    mapping = ldap_auth.parse_group_roles(MAPPING)
+    assert ldap_auth.role_for_groups(mapping, ["CN=Kite-Ops, OU=Groups, DC=Example, DC=com", ADMINS]) == "admin"
+    assert ldap_auth.role_for_groups(mapping, [OPS]) == "operator"
+    assert ldap_auth.role_for_groups(mapping, ["cn=other,dc=example,dc=com"]) is None
+
+
+def test_groups_are_read_from_the_entry_only_with_a_mapping(db):
+    _configure(db)
+    captured = {}
+    entry = _GroupEntry("uid=alice,ou=people,dc=example,dc=com", [OPS])
+    with patch("app.ldap_auth.ldap3.Connection", side_effect=_connection_factory([entry])):
+        assert ldap_auth.directory_sign_in(db, "alice", "pw") == []
+    set_setting(db, "ldap_group_roles", MAPPING)
+    factory = _connection_factory([entry], captured=captured)
+    with patch("app.ldap_auth.ldap3.Connection", side_effect=factory):
+        assert ldap_auth.directory_sign_in(db, "alice", "pw") == [OPS]
+
+
+def test_groups_are_not_returned_when_the_users_own_bind_fails(db):
+    _configure(db, ldap_group_roles=MAPPING)
+    entry = _GroupEntry("uid=alice,ou=people,dc=example,dc=com", [ADMINS])
+    factory = _connection_factory([entry], bind_error=ldap3.core.exceptions.LDAPBindError("bad"))
+    with patch("app.ldap_auth.ldap3.Connection", side_effect=factory):
+        assert ldap_auth.directory_sign_in(db, "alice", "wrong") is None
+
+
+def test_a_mapped_group_sets_the_role_at_first_sign_in(db, client):
+    _configure(db, ldap_default_role="viewer", ldap_group_roles=MAPPING)
+    with patch("app.ldap_auth.directory_sign_in", return_value=[ADMINS]):
+        resp = client.post("/auth/login", json={"username": "grace", "password": "pw"})
+    assert resp.status_code == 200 and resp.json()["role"] == "admin"
+
+
+def test_a_user_in_no_mapped_group_is_refused_like_a_wrong_password(db, client):
+    _configure(db, ldap_group_roles=MAPPING)
+    with patch("app.ldap_auth.directory_sign_in", return_value=["cn=staff,ou=groups,dc=example,dc=com"]):
+        resp = client.post("/auth/login", json={"username": "mallory", "password": "pw"})
+    assert resp.status_code == 401 and resp.json()["detail"] == "Invalid username or password"
+    assert db.query(models.User).filter(models.User.username == "mallory").first() is None
+    assert db.query(models.AuditLog).filter(models.AuditLog.action == "login_refused").count() == 1
+
+
+def test_leaving_a_group_lowers_the_role_at_the_next_sign_in(db, client):
+    _configure(db, ldap_group_roles=MAPPING)
+    with patch("app.ldap_auth.directory_sign_in", return_value=[ADMINS, OPS]):
+        client.post("/auth/login", json={"username": "henry", "password": "pw"})
+    with patch("app.ldap_auth.directory_sign_in", return_value=[OPS]):
+        resp = client.post("/auth/login", json={"username": "henry", "password": "pw"})
+    assert resp.json()["role"] == "operator"
+    assert db.query(models.AuditLog).filter(models.AuditLog.action == "user_role_synced").count() == 1
+    with patch("app.ldap_auth.directory_sign_in", return_value=[]):
+        assert client.post("/auth/login", json={"username": "henry", "password": "pw"}).status_code == 401
+
+
+def test_without_a_mapping_an_admins_role_change_is_kept(db, client):
+    _configure(db, ldap_default_role="operator")
+    with patch("app.ldap_auth.directory_sign_in", return_value=[ADMINS]):
+        client.post("/auth/login", json={"username": "ivy", "password": "pw"})
+        db.query(models.User).filter(models.User.username == "ivy").first().role = "lead"
+        db.commit()
+        resp = client.post("/auth/login", json={"username": "ivy", "password": "pw"})
+    assert resp.json()["role"] == "lead"
+
+
+def test_an_unreadable_stored_mapping_refuses_rather_than_guesses(db, client):
+    _configure(db, ldap_default_role="admin", ldap_group_roles="superuser: everyone")
+    with patch("app.ldap_auth.directory_sign_in", return_value=[ADMINS]):
+        assert client.post("/auth/login", json={"username": "jack", "password": "pw"}).status_code == 401
+
+
+def test_the_mapping_is_checked_when_saved_and_admin_only(client, logged_in):
+    logged_in(role="admin")
+    bad = client.put("/settings/ldap_group_roles", json={"value": "superuser: cn=x,dc=example,dc=com"})
+    assert bad.status_code == 400 and "line 1" in bad.json()["detail"]
+    assert client.put("/settings/ldap_group_roles", json={"value": MAPPING}).status_code == 200
+    assert client.put("/settings/ldap_group_attribute", json={"value": "memberOf)(x"}).status_code == 400
+    assert client.put("/settings/ldap_group_attribute", json={"value": "isMemberOf"}).status_code == 200
+    assert client.put("/settings/ldap_group_roles", json={"value": ""}).status_code == 200
+    assert client.put("/settings/ldap_group_attribute", json={"value": "memberOf"}).status_code == 200
+    logged_in(role="operator")
+    seen = {s["key"] for s in client.get("/settings").json()}
+    assert "ldap_group_roles" not in seen and "ldap_group_attribute" not in seen
+
+
+def test_an_admin_cannot_change_a_role_the_groups_decide(db, client, logged_in):
+    _configure(db, ldap_group_roles=MAPPING)
+    with patch("app.ldap_auth.directory_sign_in", return_value=[OPS]):
+        client.post("/auth/login", json={"username": "kim", "password": "pw"})
+    target = db.query(models.User).filter(models.User.username == "kim").first()
+    logged_in(role="admin")
+    resp = client.patch(f"/users/{target.id}", json={"role": "admin"})
+    assert resp.status_code == 400 and "LDAP groups" in resp.json()["detail"]
+    assert client.patch(f"/users/{target.id}", json={"display_name": "Kim"}).status_code == 200
+    set_setting(db, "ldap_group_roles", "")

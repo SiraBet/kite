@@ -29,6 +29,11 @@ agents share one version number and are released together.
   checks the controller's certificate normally instead of turning checks
   off. When a command does still turn them off, the console says so and
   how to avoid it.
+- **LDAP groups can decide roles.** With `ldap_group_roles` set (one
+  `role: group DN` per line, in Settings → SSO / LDAP), every LDAP
+  sign-in takes its role from the user's groups, someone in none of them
+  can't sign in, and leaving a group lowers the role at the next sign-in.
+  Without a mapping nothing changes.
 - **Database:** one additive migration (`0028_schedule_week_of_month`),
   applied automatically on start.
 

@@ -3,7 +3,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from .. import models, schemas, audit
+from .. import models, schemas, audit, ldap_auth
 from ..db import get_db
 from ..auth import find_user, require_role, ROLE_RANK
 from ..security import cli_safe_token, hash_password
@@ -98,6 +98,11 @@ def patch_user(user_id: int, payload: schemas.UserPatch, db: Session = Depends(g
     fields = payload.model_dump(exclude_unset=True)
     if "role" in fields and fields["role"] not in ROLE_RANK:
         raise HTTPException(400, f"role must be one of {list(ROLE_RANK)}")
+    if ("role" in fields and target.auth_source == "ldap" and fields["role"] != target.role
+            and ldap_auth.ldap_config(db)["group_roles"].strip()):
+        # It would last only until their next sign-in, which takes the
+        # role from their groups again (auth_router._login).
+        raise HTTPException(400, "This account's role comes from its LDAP groups; change the group, or ldap_group_roles")
     if target.id == user.id and fields.get("role", "admin") != "admin":
         # The one change that can leave no admin at all (whoever makes it
         # is one): nobody left to manage users, settings or connections.

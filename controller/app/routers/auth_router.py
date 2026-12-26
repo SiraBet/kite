@@ -60,16 +60,39 @@ def _login(request: Request, payload: schemas.LoginRequest, response: Response, 
         # login for this LDAP user" and "an existing LDAP user logging in
         # again", since neither case has (or should trust) a local
         # password to check.
-        if not ldap_auth.authenticate(db, username, payload.password):
+        groups = ldap_auth.directory_sign_in(db, username, payload.password)
+        if groups is None:
             verify_password(payload.password, _DUMMY_PASSWORD_HASH)  # burn the same time a real check would take
             raise HTTPException(401, "Invalid username or password")
+        cfg = ldap_auth.ldap_config(db)
+        role = cfg["default_role"]
+        try:
+            mapping = ldap_auth.parse_group_roles(cfg["group_roles"])
+        except ValueError:
+            mapping = None  # stored before validation existed; refuse rather than guess at it
+        if mapping is None or cfg["group_roles"].strip():
+            role = ldap_auth.role_for_groups(mapping or [], groups)
+            if role is None:
+                # Right password, but no group that may sign in. The same
+                # answer as a wrong password, so a guessed password isn't
+                # confirmed; the audit log tells an admin why.
+                audit.log(db, actor="system", role="controller", action="login_refused",
+                          detail=f"{username}: in no group that ldap_group_roles maps to a role", tone="warning")
+                raise HTTPException(401, "Invalid username or password")
+            if user and user.role != role:
+                # With a mapping the directory decides, every sign-in, so
+                # leaving a group takes the access away without an admin.
+                audit.log(db, actor="system", role="controller", action="user_role_synced",
+                          detail=f"{user.username}: {user.role} -> {role} from LDAP groups", tone="info")
+                user.role = role
+                db.commit()
         if not user:
             # Stored in lower case, so every spelling of the name the
             # directory accepts lands on this one account (auth.find_user).
             user = models.User(
                 username=username.lower(),
                 password_hash=LDAP_MANAGED_SENTINEL,
-                role=ldap_auth.ldap_config(db)["default_role"],
+                role=role,
                 display_name=username,
                 auth_source="ldap",
             )
