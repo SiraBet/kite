@@ -23,12 +23,19 @@ const AUTOMATED_ACTORS = new Set(['system','schedule','controller','agent']);
 function auditIsAutomated(e){ return AUTOMATED_ACTORS.has((e.actor||'').toLowerCase()) || AUTOMATED_ACTORS.has((e.role||'').toLowerCase()); }
 function setAuditResult(v){ state.auditResult = v; render(); }
 function setAuditActor(v){ state.auditActor = v; render(); }
+// A spreadsheet runs a cell that starts with = + - @ (or a tab or CR) as
+// a formula, and audit detail holds text other people typed (a sign-in
+// name, a hostname). A leading apostrophe keeps it plain text. The server
+// export (/audit/export) does the same.
+function auditCsvCell(value){
+  let v = value==null ? '' : String(value);
+  if(/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+  return /[",\n\r]/.test(v) ? `"${v.replace(/"/g,'""')}"` : v;
+}
 function auditExportCsv(){
   const rows = auditFiltered();
   const cols = ['ts','actor','role','action','detail','tone'];
-  const csv = [cols.join(',')].concat(rows.map(e=>cols.map(c=>{
-    const v = e[c]==null?'':String(e[c]); return /[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;
-  }).join(','))).join('\n');
+  const csv = [cols.join(',')].concat(rows.map(e=>cols.map(c=>auditCsvCell(e[c])).join(','))).join('\n');
   const blob = new Blob([csv], {type:'text/csv'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = `kite-activity-${new Date().toISOString().slice(0,10)}.csv`;
@@ -77,7 +84,9 @@ function renderAudit(){
         </div>
         <div style="padding:12px 13px">
           <button style="width:100%" onclick="auditExportCsv()">Export ${rows.length} events</button>
-          <div style="font-size:10px;color:var(--text-muted);margin-top:7px;line-height:1.4">CSV of the current filter. The log is append-only.</div>
+          <div style="font-size:10px;color:var(--text-muted);margin-top:7px;line-height:1.4">CSV of the current filter, from the latest ${all.length} events shown here.</div>
+          <a class="chip" href="/audit/export" download style="text-decoration:none;display:inline-block;margin-top:10px">Download the whole log</a>
+          <div style="font-size:10px;color:var(--text-muted);margin-top:7px;line-height:1.4">Every event kept, oldest first, as CSV. The log is append-only.</div>
         </div>
       </div>
       <div style="min-width:0">

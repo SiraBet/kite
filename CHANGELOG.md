@@ -42,9 +42,20 @@ agents share one version number and are released together.
   (browser, address, last used), and you can end any of them or sign out
   everywhere else. An admin can sign another account out everywhere from
   the Users list without resetting its password.
+- **Download the whole activity log.** The Activity log page lists the
+  latest 200 events; *Download the whole log* (or `GET /audit/export`,
+  with optional `days` and `tone`) returns every event kept, oldest
+  first, as CSV. Each export is itself logged.
 - **Database:** three additive migrations (`0028_schedule_week_of_month`,
   `0029_session_last_seen`, `0030_session_client`), applied automatically
   on start.
+
+### Security
+
+- Activity log CSV exports, from the console or the server, now neutralise
+  cells that a spreadsheet would run as a formula (text starting with
+  `=`, `+`, `-`, `@`). Audit detail can hold text other people chose,
+  such as a name typed at the sign-in page.
 
 ## 1.1.0 — 2026-11-12
 

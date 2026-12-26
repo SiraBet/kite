@@ -32,7 +32,7 @@
 
 ◆ **Per-OS scripts.** Override pre-flight, excludes or patch for any distro or group. An AI assistant can write them for you.
 
-◆ **Full audit trail.** Who ran what, when, and why.
+◆ **Full audit trail.** Who ran what, when, and why, with the whole log a click away as a spreadsheet-safe CSV.
 
 ◆ **Plays well with others.** Slack, email and webhook notifications, LDAP sign-in, and a read-only MCP server for any MCP client.
 
