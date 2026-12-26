@@ -305,6 +305,7 @@ def test_patch_apt_upgrade_has_no_per_package_exclude_flag(monkeypatch):
                          lambda cmd, dry_run=False, timeout=1800, env=None: (calls.append(cmd), (0, "ok"))[1])
     status, output = a.stage_patch(1, [{"pkg_pattern": "nginx", "mode": "skip"}])
     assert status == "done"
+    assert calls.pop(0)[0] == "dpkg-query"          # is the agent a .deb? ("ok": no)
     assert calls[0] == ["apt-get", "-o", "DPkg::Lock::Timeout=300", "update"]
     assert calls[1][-1] == "upgrade" and "DPkg::Lock::Timeout=300" in calls[1]
     assert not any("nginx" in part for part in calls[1])  # exclusion happens via hold, not a flag here
@@ -316,7 +317,41 @@ def test_a_failed_apt_update_stops_the_upgrade(monkeypatch):
     monkeypatch.setattr(agent_mod, "run_cmd",
                         lambda cmd, **k: (calls.append(cmd), (100, "E: Could not get lock") if "update" in cmd else (0, ""))[1])
     status, output = a.stage_patch(1, [])
-    assert status == "failed" and "Could not get lock" in output and len(calls) == 1
+    assert status == "failed" and "Could not get lock" in output
+    assert [c[0] for c in calls] == ["dpkg-query", "apt-get"]
+
+
+def _patch_with_deb_agent(monkeypatch, held=""):
+    a = make_agent(monkeypatch, "apt")
+    calls = []
+
+    def fake(cmd, dry_run=False, timeout=1800, env=None):
+        calls.append(cmd)
+        if cmd[0] == "dpkg-query":
+            return 0, "install ok installed\t0.1.11-1"
+        if cmd[:2] == ["apt-mark", "showhold"]:
+            return 0, held
+        if cmd[-1] == "upgrade" and not held:
+            assert ["apt-mark", "hold", "kite-agent"] in calls, "upgraded with the agent not held"
+        return 0, "ok"
+
+    monkeypatch.setattr(agent_mod, "run_cmd", fake)
+    return a, calls
+
+
+def test_an_apt_patch_run_never_upgrades_a_deb_installed_agent(monkeypatch):
+    """dnf patches with --exclude=kite-agent; apt has no exclude, so the agent is held for the run."""
+    a, calls = _patch_with_deb_agent(monkeypatch)
+    status, _ = a.stage_patch(1, [])
+    assert status == "done"
+    assert calls[-1] == ["apt-mark", "unhold", "kite-agent"]
+
+
+def test_an_agent_already_held_stays_held(monkeypatch):
+    a, calls = _patch_with_deb_agent(monkeypatch, held="kite-agent\nnginx\n")
+    a.stage_patch(1, [])
+    assert ["apt-mark", "unhold", "kite-agent"] not in calls
+    assert ["apt-mark", "hold", "kite-agent"] not in calls
 
 
 def test_patch_dnf_still_uses_exclude_flag(monkeypatch):
@@ -372,15 +407,15 @@ def test_reboot_dnf_still_uses_needs_restarting(monkeypatch, tmp_path):
 
 # ---------- self-update ----------
 
-def test_self_update_skips_on_apt_hosts(monkeypatch):
-    """No .deb/apt repo exists for this agent yet (same stated gap as
-    Debian/Ubuntu packaging) -- must not attempt a dnf command
-    on a host that doesn't have dnf."""
+def test_self_update_never_runs_dnf_on_apt_hosts(monkeypatch):
+    """An apt host checks how the agent was installed, and runs no dnf
+    command: with no .deb installed and no bundle to fetch, nothing else."""
     a = make_agent(monkeypatch, "apt")
     calls = []
-    monkeypatch.setattr(agent_mod, "run_cmd", lambda *a_, **kw: calls.append((a_, kw)) or (0, "ok"))
-    a.self_update("9.9.9")
-    assert calls == []
+    monkeypatch.setattr(agent_mod, "run_cmd", lambda cmd, **kw: calls.append(cmd) or (1, "not installed"))
+    monkeypatch.setattr(a.session, "get", lambda url, **k: (_ for _ in ()).throw(agent_mod.requests.ConnectionError("down")))
+    assert a.self_update("9.9.9") is False
+    assert [c[0] for c in calls] == ["dpkg-query"]
 
 
 def test_self_update_runs_dnf_update_then_restarts_on_success(monkeypatch):
@@ -1650,6 +1685,7 @@ def _apt_agent(monkeypatch, tmp_path, content, sha=None):
     a.UNIT_PATH = str(tmp_path / "kite-agent.service")
     (tmp_path / "agent.py").write_text('AGENT_VERSION = "0.1.11"\n')
     monkeypatch.setattr(a.session, "get", lambda url, **k: _Resp(content, sha))
+    monkeypatch.setattr(a, "_installed_deb_version", lambda: "")   # installed from the bundle
     calls = []
     monkeypatch.setattr(agent_mod, "run_cmd", lambda cmd, **k: (calls.append(cmd), (0, ""))[1])
     return a, calls
@@ -1685,6 +1721,87 @@ def test_ubuntu_update_refuses_a_bundle_that_comes_without_a_checksum(monkeypatc
     a.self_update("0.1.12")
     assert (tmp_path / "agent.py").read_text() == 'AGENT_VERSION = "0.1.11"\n' and calls == []
     assert not (tmp_path / "agent.py.prev").exists()
+
+
+# ---------- Debian/Ubuntu self-update through the controller's apt repo ----------
+
+_MADISON = ("kite-agent | 0.1.12-1 | https://controller.example/repo/apt ./ Packages\n"
+            "kite-agent | 0.1.11-1 | https://controller.example/repo/apt ./ Packages\n")
+
+
+def _deb_agent(monkeypatch, tmp_path, madison=_MADISON, installs=True, source=True, update_rc=0):
+    """An apt host with the .deb installed (0.1.11-1); run_cmd plays dpkg-query, apt-get and apt-cache."""
+    a = make_agent(monkeypatch, "apt")
+    a.APT_SOURCE = str(tmp_path / "kite-agent.list")
+    if source:
+        (tmp_path / "kite-agent.list").write_text("deb [signed-by=/usr/share/keyrings/kite-agent.gpg] "
+                                                  "https://controller.example/repo/apt ./\n")
+    have = {"v": "0.1.11-1"}
+    calls, envs = [], []
+
+    def fake(cmd, dry_run=False, timeout=1800, env=None):
+        calls.append(cmd)
+        envs.append(env)
+        if cmd[0] == "dpkg-query":
+            return 0, f"install ok installed\t{have['v']}"
+        if cmd[:2] == ["apt-get", "update"]:
+            return update_rc, "Hit:1 https://controller.example/repo/apt ./ InRelease"
+        if cmd[0] == "apt-cache":
+            return 0, madison
+        if cmd[:2] == ["apt-get", "install"]:
+            if installs:
+                have["v"] = cmd[-1].split("=", 1)[1]
+            return 0, "Setting up kite-agent"
+        return 0, ""
+
+    monkeypatch.setattr(agent_mod, "run_cmd", fake)
+    monkeypatch.setattr(a.session, "get", lambda *a_, **k: pytest.fail("a .deb host must not fetch the bundle"))
+    return a, calls, envs
+
+
+def test_a_deb_installed_agent_updates_through_apt(monkeypatch, tmp_path):
+    a, calls, envs = _deb_agent(monkeypatch, tmp_path)
+    assert a.self_update("0.1.12") is True
+    update = next(c for c in calls if c[:2] == ["apt-get", "update"])
+    assert f"Dir::Etc::sourcelist={tmp_path / 'kite-agent.list'}" in update      # only the agent's source
+    assert "Dir::Etc::sourceparts=-" in update
+    install = next(c for c in calls if c[:2] == ["apt-get", "install"])
+    assert install[-1] == "kite-agent=0.1.12-1" and "Dpkg::Options::=--force-confold" in install
+    assert envs[calls.index(install)]["DEBIAN_FRONTEND"] == "noninteractive"
+    assert calls[-1] == ["systemctl", "try-restart", "kite-agent"]
+
+
+def test_without_the_agent_source_file_apt_refreshes_every_source(monkeypatch, tmp_path):
+    a, calls, _ = _deb_agent(monkeypatch, tmp_path, source=False)
+    assert a.self_update("0.1.12") is True
+    update = next(c for c in calls if c[:2] == ["apt-get", "update"])
+    assert not any("sourcelist" in arg for arg in update)
+
+
+def test_apt_update_refuses_a_version_the_repo_lacks(monkeypatch, tmp_path):
+    a, calls, _ = _deb_agent(monkeypatch, tmp_path, madison=_MADISON.splitlines()[1] + "\n")
+    assert a.self_update("0.1.12") is False
+    assert not any(c[:2] == ["apt-get", "install"] for c in calls)
+    assert ["systemctl", "try-restart", "kite-agent"] not in calls
+
+
+def test_apt_update_does_not_restart_when_the_version_did_not_change(monkeypatch, tmp_path):
+    a, calls, _ = _deb_agent(monkeypatch, tmp_path, installs=False)
+    assert a.self_update("0.1.12") is False
+    assert ["systemctl", "try-restart", "kite-agent"] not in calls
+
+
+def test_a_failed_apt_update_stops_there(monkeypatch, tmp_path):
+    a, calls, _ = _deb_agent(monkeypatch, tmp_path, update_rc=100)
+    assert a.self_update("0.1.12") is False
+    assert [c[0] for c in calls] == ["dpkg-query", "apt-get"]
+    assert a.self_update("0.1.12") is False and len(calls) == 2     # not retried within the hour
+
+
+def test_a_package_that_is_removed_but_configured_is_not_a_deb_install(monkeypatch):
+    a = make_agent(monkeypatch, "apt")
+    monkeypatch.setattr(agent_mod, "run_cmd", lambda cmd, **k: (0, "deinstall ok config-files\t0.1.11-1"))
+    assert a._installed_deb_version() == ""
 
 
 # ---------- installed software ----------

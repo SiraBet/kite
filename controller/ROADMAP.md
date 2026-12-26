@@ -114,11 +114,12 @@ Stated plainly rather than left to be discovered.
   replication, and the three background loops assume a single instance.
   Running two controllers needs the Postgres option below plus leader
   election.
-- **Debian-family hosts don't use the apt repo by default yet.** The
-  controller serves and signs an apt repository (`/repo/apt`) for the
-  agent's `.deb`, and releases and the Docker image fill it, but the
-  console's enrol command still installs from the agent bundle, and
-  Debian-family agents update themselves from that bundle, not through apt.
+- **Debian-family hosts use the apt repo only where they can check the
+  controller.** The console's enrol command installs the `.deb` from the
+  signed apt repo when the controller publishes a CA to pin and is
+  reached over https. Otherwise (a public certificate, or no CA under
+  Docker) it still installs from the agent bundle with certificate
+  checks off, and those hosts keep updating from the bundle.
 - **Schedules are in UTC.** A weekday and an hour, every week or on the
   1st to 4th or last of that weekday in a month. There is no time zone
   per schedule, so a local-time window moves by an hour across daylight
@@ -237,7 +238,8 @@ each needs leader election or a shared lock first.
 ### Smaller items
 
 - A browser pass over the console, and screenshots in the README.
-- Have the Debian/Ubuntu enrol command and agent self-update use the apt repo.
+- Offer the apt-repo enrol command with a public certificate too, where
+  no CA needs pinning.
 - Checklist reordering.
 - LDAP group-to-role mapping.
 - A macOS agent.

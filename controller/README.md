@@ -677,8 +677,11 @@ index, so a tampered package is refused even from the right address.
 Release tarballs, the Docker image and `controller-install.sh` from a
 source checkout put the agent's `.deb` in `repo/apt/` (the installer
 needs `dpkg-deb`, from EPEL's `dpkg`, to build it). The console's
-**Add machine** command for Debian and Ubuntu still uses the agent
-bundle; moving it, and agent self-update, to the apt repo is the next step.
+**Add machine** command for Debian and Ubuntu does the steps above
+itself, with the fingerprint filled in, whenever the repo is signed and
+there's a CA to pin. Keep the source file's name, `kite-agent.list`: an
+agent installed this way updates itself through apt, and refreshes just
+that source to do it.
 
 ### The controller's certificate authority
 
