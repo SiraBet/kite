@@ -853,6 +853,54 @@ def test_debian_keeps_the_bundle_without_a_signed_repo_or_a_ca(js):
         assert "install-debian.sh" in cmd and "apt-get install -y kite-agent" not in cmd, (downloads, ca)
 
 
+PUBLIC = {"available": False, "sha256": "", "public": True}
+INSECURE_MARKERS = ("curl -fsSk", "curl -fsSLk", "--insecure", "/insecure", "KITE_INSECURE", "sslverify=0",
+                    "ServerCertificateValidationCallback")
+
+
+def _cmd(js, platform, downloads, ca):
+    return _eval_with(js, f"enrollCommand({json.dumps(platform)}, state.addMachine.result)",
+                      dict(_drawer_state(platform, downloads), controllerCa=ca))
+
+
+@pytest.mark.parametrize("platform", ["rhel", "debian", "windows"])
+@pytest.mark.parametrize("downloads", [None, [APT_REPO]])
+def test_a_public_certificate_is_checked_not_switched_off(js, platform, downloads):
+    """
+    With a publicly trusted certificate there is nothing to pin and no
+    reason to turn checks off: every command checks it the normal way.
+    """
+    cmd = _cmd(js, platform, downloads, PUBLIC)
+    assert not [m for m in INSECURE_MARKERS if m in cmd], cmd
+    assert "tok-123" in cmd
+
+
+def test_a_public_certificate_debian_host_still_uses_the_apt_repo(js):
+    cmd = _cmd(js, "debian", [APT_REPO], PUBLIC)
+    assert "signed-by=/usr/share/keyrings/kite-agent.gpg" in cmd and "apt-get install -y kite-agent" in cmd
+    assert "CaInfo" not in cmd and "KITE_CA_CERT" not in cmd
+
+
+def test_a_public_certificate_over_plain_http_is_not_trusted(js):
+    """Over http there's no certificate to check, so 'public' means nothing."""
+    _eval_with(js, "1", dict(_drawer_state("rhel"), controllerCa=PUBLIC))
+    assert js.eval("enrollTls()") == "public"
+    js.eval("location.protocol = 'http:'")
+    try:
+        assert js.eval("enrollTls()") == "off"
+    finally:
+        js.eval("location.protocol = 'https:'")
+
+
+def test_the_console_says_when_a_command_turns_checks_off(js):
+    _eval_with(js, "1", dict(_drawer_state("rhel"), controllerCa={"available": False, "sha256": "", "public": False}))
+    assert "turns certificate checks off" in js.eval("enrollTlsHelp()")
+    _eval_with(js, "1", dict(_drawer_state("rhel"), controllerCa=PUBLIC))
+    assert "turns certificate checks off" not in js.eval("enrollTlsHelp()")
+    _eval_with(js, "1", dict(_drawer_state("rhel"), controllerCa=CA))
+    assert "c" * 64 in js.eval("enrollTlsHelp()")
+
+
 def test_windows_enrollment_falls_back_to_a_command(js):
     """
     A host that cannot reach the console still needs a path in. The silent

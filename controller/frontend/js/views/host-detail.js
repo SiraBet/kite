@@ -553,16 +553,27 @@ async function rollbackContainerHandler(hostId, name){
     toast(e.message, 'danger');
   }
 }
-// The enrol commands. With the default self-signed setup the controller
-// publishes its root CA (app/controller_ca.py), and the commands check
-// it against the fingerprint shown here before trusting anything: each
-// step is chained with &&, so a mismatch stops everything after it.
-// Without one (a public certificate needs none; Docker without
-// KITE_CA_CERT has none) they turn certificate checks off as before.
+// The enrol commands, in one of three ways of trusting the controller
+// (enrollTls):
+//   'pin'    the default self-signed setup: the controller publishes its
+//            root CA (app/controller_ca.py) and the commands check it
+//            against the fingerprint shown here before trusting
+//            anything. Each step is chained with &&, so a mismatch stops
+//            everything after it.
+//   'public' a publicly trusted certificate (KITE_PUBLIC_CERT): nothing
+//            to pin, so the host checks it the normal way.
+//   'off'    neither (e.g. Docker without KITE_CA_CERT): the commands
+//            have to turn certificate checks off, and the console says so.
+// Plain http:// gives TLS nothing to check: 'off' too.
 const CA_TMP = '/tmp/kite-ca.crt';
 const CA_PATH = '/etc/kite/controller-ca.crt';
 function controllerCaFingerprint(){
   return state.controllerCa && state.controllerCa.available ? state.controllerCa.sha256 : '';
+}
+function enrollTls(){
+  if(controllerCaFingerprint()) return 'pin';
+  if(state.controllerCa && state.controllerCa.public && window.location.protocol === 'https:') return 'public';
+  return 'off';
 }
 function caCheckSteps(base, fp){
   return [
@@ -573,11 +584,20 @@ function caCheckSteps(base, fp){
 function enrollCommand(platform, r){
   const base = `${window.location.protocol}//${window.location.host}`;
   const fp = controllerCaFingerprint();
+  const tls = enrollTls();
   if(platform === 'windows'){
     // Downloads the installer and runs it silently. One file, and the
     // same code path the wizard takes -- an unattended install cannot
     // drift from an interactive one. With a fingerprint, the agent checks
     // the controller's CA against it and pins it before enrolling.
+    const download = [
+      `$setup = "$env:TEMP\\kite-agent-setup.exe"`,
+      `Invoke-WebRequest -Uri "${base}/download/installer/windows" -OutFile $setup`,
+    ];
+    if(tls === 'public'){
+      // Windows trusts the certificate already: no check to turn off.
+      return [...download, ``, `& $setup /S /controller=${base} /token=${r.token}`].join('\n');
+    }
     return [
       fp ? `# PowerShell accepts the controller's self-signed certificate for this`
          : `# The controller uses a self-signed certificate by default, so these`,
@@ -585,12 +605,11 @@ function enrollCommand(platform, r){
          : `# two lines let PowerShell accept it and the agent is installed with`,
       fp ? `# its fingerprint (/ca-fingerprint) and trusts nothing else from then on.`
          : `# /insecure. If you've given the controller a real (Let's Encrypt)`,
-      ...(fp ? [] : [`# certificate, remove both lines and the /insecure flag.`]),
+      ...(fp ? [] : [`# certificate, set KITE_PUBLIC_CERT=true on the controller instead.`]),
       `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`,
       `[Net.ServicePointManager]::ServerCertificateValidationCallback = {$true}`,
       ``,
-      `$setup = "$env:TEMP\\kite-agent-setup.exe"`,
-      `Invoke-WebRequest -Uri "${base}/download/installer/windows" -OutFile $setup`,
+      ...download,
       ``,
       `& $setup /S /controller=${base} /token=${r.token} ${fp ? `/ca-fingerprint=${fp}` : '/insecure'}`,
     ].join('\n');
@@ -598,36 +617,40 @@ function enrollCommand(platform, r){
   if(platform === 'debian'){
     // The signed apt repo (app/apt_repo.py), when this controller has one
     // and the host can check the controller is who it says it is: the CA
-    // pinned by fingerprint, over https. apt then checks every index
-    // against the repo's key and every package against the index, and the
-    // agent updates itself through apt from then on.
+    // pinned by fingerprint, or a public certificate, over https. apt then
+    // checks every index against the repo's key and every package against
+    // the index, and the agent updates itself through apt from then on.
     const aptRepo = (Array.isArray(state.agentDownloads) ? state.agentDownloads : [])
       .find(d => d.platform === 'debian' && d.url === '/repo/apt');
-    if(fp && aptRepo && aptRepo.available && aptRepo.signed && window.location.protocol === 'https:'){
+    if(tls !== 'off' && aptRepo && aptRepo.available && aptRepo.signed){
       const keyring = '/usr/share/keyrings/kite-agent.gpg';
       const host = window.location.hostname;
+      const pin = tls === 'pin';
       return [
-        ...caCheckSteps(base, fp),
-        // 700, as the package ships it: the agent's config and secret live here.
-        `sudo install -d -m 700 /etc/kite && sudo install -m 644 ${CA_TMP} ${CA_PATH}`,
-        `echo 'Acquire::https::${host}::CaInfo "${CA_PATH}";' | sudo tee /etc/apt/apt.conf.d/90kite-agent >/dev/null`,
-        `curl -fsS --cacert ${CA_PATH} ${base}/repo/apt/kite-agent.gpg -o /tmp/kite-agent.gpg`,
+        ...(pin ? [
+          ...caCheckSteps(base, fp),
+          // 700, as the package ships it: the agent's config and secret live here.
+          `sudo install -d -m 700 /etc/kite && sudo install -m 644 ${CA_TMP} ${CA_PATH}`,
+          `echo 'Acquire::https::${host}::CaInfo "${CA_PATH}";' | sudo tee /etc/apt/apt.conf.d/90kite-agent >/dev/null`,
+        ] : []),
+        `curl -fsS ${pin ? `--cacert ${CA_PATH} ` : ''}${base}/repo/apt/kite-agent.gpg -o /tmp/kite-agent.gpg`,
         `sudo install -D -m 644 /tmp/kite-agent.gpg ${keyring}`,
         `echo 'deb [signed-by=${keyring}] ${base}/repo/apt ./' | sudo tee /etc/apt/sources.list.d/kite-agent.list >/dev/null`,
         `sudo apt-get update`,
-        `sudo KITE_CONTROLLER=${base} KITE_TOKEN=${r.token} KITE_CA_CERT=${CA_PATH} apt-get install -y kite-agent`,
+        `sudo KITE_CONTROLLER=${base} KITE_TOKEN=${r.token}${pin ? ` KITE_CA_CERT=${CA_PATH}` : ''} apt-get install -y kite-agent`,
       ].join(' && \\\n');
     }
     // Otherwise the agent bundle from THIS controller, rather than cloning
     // the repository — no GitHub, and it works while the repo is private.
     // install-debian.sh lays the files down; enrol is a second step.
-    if(fp){
+    if(tls !== 'off'){
+      const pin = tls === 'pin';
       return [
-        ...caCheckSteps(base, fp),
-        `curl -fsSL --cacert ${CA_TMP} ${base}/download/agent-linux -o /tmp/kite-agent.tar.gz`,
+        ...(pin ? caCheckSteps(base, fp) : []),
+        `curl -fsSL ${pin ? `--cacert ${CA_TMP} ` : ''}${base}/download/agent-linux -o /tmp/kite-agent.tar.gz`,
         `mkdir -p /tmp/kite-agent && tar xzf /tmp/kite-agent.tar.gz -C /tmp/kite-agent`,
         `(cd /tmp/kite-agent/agent-linux && sudo bash install-debian.sh)`,
-        `sudo python3 /opt/kite-agent/enroll.py --controller ${base} --token ${r.token} --ca-cert ${CA_TMP}`,
+        `sudo python3 /opt/kite-agent/enroll.py --controller ${base} --token ${r.token}${pin ? ` --ca-cert ${CA_TMP}` : ''}`,
         `sudo systemctl enable --now kite-agent`,
       ].join(' && \\\n');
     }
@@ -653,8 +676,8 @@ function enrollCommand(platform, r){
   const check = repo && repo.signed
     ? `gpgcheck=1\nrepo_gpgcheck=1\ngpgkey=${base}/repo/RPM-GPG-KEY-kite`
     : 'gpgcheck=0';
-  const repoFile = tls => `[kite]\nname=kite agent\nbaseurl=${base}/repo\nenabled=1\n${check}\n${tls}\nskip_if_unavailable=1\nmetadata_expire=300\nEOF`;
-  if(fp){
+  const repoFile = tlsLines => `[kite]\nname=kite agent\nbaseurl=${base}/repo\nenabled=1\n${check}\n${tlsLines}\nskip_if_unavailable=1\nmetadata_expire=300\nEOF`;
+  if(tls === 'pin'){
     // The repo file goes in after the CA has been checked and installed,
     // and dnf checks the controller's certificate against it.
     return [
@@ -664,6 +687,13 @@ function enrollCommand(platform, r){
         + `sudo KITE_CONTROLLER=${base} KITE_TOKEN=${r.token} KITE_CA_CERT=${CA_PATH} dnf install -y kite-agent\n`
         + repoFile(`sslverify=1\nsslcacert=${CA_PATH}`),
     ].join(' && \\\n');
+  }
+  if(tls === 'public'){
+    // A public certificate: dnf and the enrolment check it against the
+    // system's trusted CAs, as for any other repository.
+    return `sudo tee /etc/yum.repos.d/kite.repo >/dev/null << 'EOF' && \\\n`
+      + `sudo KITE_CONTROLLER=${base} KITE_TOKEN=${r.token} dnf install -y kite-agent\n`
+      + repoFile('sslverify=1');
   }
   // sslverify=0 (repo) and KITE_INSECURE=1 (enrol) accept the
   // controller's self-signed cert unchecked: it publishes no CA to pin.

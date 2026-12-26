@@ -78,6 +78,26 @@ def test_nothing_is_published_when_caddy_uses_a_public_ca():
     assert _ask(_Caddy(issuers=("internal", "acme"))) == ""
 
 
+def test_a_public_certificate_is_described_as_public(monkeypatch):
+    """KITE_PUBLIC_CERT: no root to pin, and hosts check the certificate normally."""
+    monkeypatch.setattr(controller_ca, "PUBLIC_CERT", True)
+    _ask(_Caddy(issuers=("acme",)))
+    assert controller_ca.describe() == {"available": False, "sha256": "", "public": True}
+
+
+def test_a_root_to_pin_wins_over_the_public_setting(monkeypatch):
+    """Pinning one root is narrower trust than every public CA."""
+    monkeypatch.setattr(controller_ca, "PUBLIC_CERT", True)
+    _ask(_Caddy())
+    info = controller_ca.describe()
+    assert info["available"] and not info["public"]
+
+
+def test_without_the_setting_nothing_is_called_public():
+    _ask(_Caddy(issuers=("acme",)))
+    assert controller_ca.describe()["public"] is False
+
+
 def test_the_last_root_is_kept_while_caddy_cant_be_asked():
     assert _ask(_Caddy())
     controller_ca._state.update(pem="")      # as after a restart: only the copy on disk
@@ -102,7 +122,7 @@ def test_the_root_downloads_without_a_session(client, logged_in):
     assert r.status_code == 200 and r.text == ROOT
     logged_in("viewer")
     assert client.get("/download/ca").json() == {
-        "available": True, "sha256": hashlib.sha256(ssl.PEM_cert_to_DER_cert(ROOT)).hexdigest()}
+        "available": True, "sha256": hashlib.sha256(ssl.PEM_cert_to_DER_cert(ROOT)).hexdigest(), "public": False}
 
 
 def test_no_root_is_a_404(client):

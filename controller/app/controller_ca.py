@@ -22,6 +22,13 @@ Where the root comes from, first found:
     to publish: agents check a public certificate the normal way.
 The last root read from Caddy is kept in STATE_DIR, so a Caddy admin
 API that's briefly away doesn't change what the console hands out.
+
+With no root to publish, KITE_PUBLIC_CERT=true says the controller's
+certificate is one hosts already trust (Let's Encrypt or another public
+CA; controller-install.sh --domain sets it), and the enrol commands check
+it the normal way. Without either, they have to turn certificate checks
+off, and the console says so. A wrong KITE_PUBLIC_CERT fails closed: a
+host that can't verify the certificate refuses to enrol.
 """
 import hashlib
 import os
@@ -36,6 +43,7 @@ from .config import STATE_DIR
 from .logging_config import logger
 
 CA_FILE = os.environ.get("KITE_CA_CERT", "")
+PUBLIC_CERT = os.environ.get("KITE_PUBLIC_CERT", "").strip().lower() in ("1", "true", "yes", "on")
 CADDY_ADMIN = os.environ.get("KITE_CADDY_ADMIN", "http://localhost:2019").rstrip("/")
 CACHE = STATE_DIR / "controller-ca.crt"
 REFRESH_SECONDS = 3600
@@ -107,5 +115,11 @@ def current() -> str:
 
 
 def describe() -> dict:
+    """
+    available/sha256: a root to pin. public: no root to pin, but the
+    certificate is publicly trusted, so hosts check it the normal way.
+    A root to pin wins: it's the narrower trust.
+    """
     pem = current()
-    return {"available": bool(pem), "sha256": fingerprint(pem) if pem else ""}
+    return {"available": bool(pem), "sha256": fingerprint(pem) if pem else "",
+            "public": PUBLIC_CERT and not pem}
