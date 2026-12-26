@@ -71,3 +71,6 @@ def _rate_limit_key(request):
 
 
 limiter = Limiter(key_func=_rate_limit_key)
+# The client's address as the limiter sees it, for anything else that
+# records where a request came from (the session list, auth.create_session).
+client_address = _rate_limit_key

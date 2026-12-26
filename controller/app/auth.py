@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from . import models
 from .db import get_db
+from .rate_limit import client_address
 from .security import generate_session_token, hash_secret
 from .settings_store import get_setting
 
@@ -33,7 +34,7 @@ API_TOKEN_PREFIX = "kite_"
 _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 # The writes a viewer may still make: things about their own account, not
 # about the fleet. Prefix match, so /tokens/{id} is covered too.
-_VIEWER_WRITABLE_PATHS = ("/auth/change-password", "/tokens")
+_VIEWER_WRITABLE_PATHS = ("/auth/change-password", "/auth/sessions", "/tokens")
 # last_used_at is a "is this token still in use?" signal for whoever is
 # reviewing the token list, not an access log -- so it is written at most
 # this often, rather than turning every read into a database write.
@@ -72,14 +73,24 @@ def find_user(db: DbSession, username: str):
             .order_by(models.User.id).first())
 
 
-def create_session(db: DbSession, user: models.User) -> str:
+# Long enough for any real browser's User-Agent, short enough that a
+# client can't fill the table with one.
+USER_AGENT_MAX = 300
+
+
+def create_session(db: DbSession, user: models.User, request: Request = None) -> str:
     token = generate_session_token()
     # Only a digest is stored (security.hash_secret): a copy of the
     # database -- a backup, a stolen file -- holds no session a browser
     # could replay. The cookie carries the token itself.
+    agent = ip = None
+    if request is not None:
+        agent = (request.headers.get("user-agent") or "")[:USER_AGENT_MAX] or None
+        ip = client_address(request)  # the same proxy-aware address the rate limiter uses
     db.add(models.Session(
         token=hash_secret(token), user_id=user.id,
         expires_at=datetime.utcnow() + timedelta(hours=SESSION_TTL_HOURS),
+        user_agent=agent, client_ip=ip,
     ))
     db.commit()
     return token

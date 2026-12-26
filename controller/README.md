@@ -18,6 +18,12 @@ machines** — agents (`agent-linux/` for RHEL- and Debian-family hosts,
   browser left signed in on a shared or lost machine stops working. The
   fleet page's own refresh counts as use, so a wall display on it stays
   signed in. API tokens have their own expiry and aren't affected.
+  Settings → API tokens also lists **your sign-ins** (browser, address,
+  when signed in and last used, from `GET /auth/sessions`), so you can end
+  one you don't recognise or sign out everywhere else, and an admin can
+  sign another account out everywhere from the Users list (`POST
+  /users/{id}/sign-out`) without resetting its password. Each is in the
+  activity log.
 - **Change control is opt-in.** Checklists always apply. Approval tickets
   and maintenance-window enforcement are built and supported but off by
   default (`require_ticket`, Settings → Policy) — see `app/settings_store.py`.

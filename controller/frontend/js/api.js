@@ -104,6 +104,10 @@ const api = {
 
   listAudit: () => apiCall('GET', '/audit?limit=200'),
 
+  listSessions: () => apiCall('GET', '/auth/sessions'),
+  endSession: (id) => apiCall('DELETE', `/auth/sessions/${id}`),
+  endOtherSessions: () => apiCall('POST', '/auth/sessions/sign-out-others'),
+  signOutUser: (id) => apiCall('POST', `/users/${id}/sign-out`),
   listTokens: (all) => apiCall('GET', all ? '/tokens?all=true' : '/tokens'),
   createToken: (name, expires_in_days) => apiCall('POST', '/tokens', {name, expires_in_days}),
   revokeToken: (id) => apiCall('DELETE', `/tokens/${id}`),

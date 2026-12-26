@@ -2537,3 +2537,41 @@ def test_csv_export_cells_cant_be_formulas(js):
 def test_back_and_forward_follow_the_hash_but_app_navigation_doesnt_double_load(js):
     js.eval("setHash('fleet')")
     assert js.eval("location.hash") == "fleet" and js.eval("state.__routedHash") == "#fleet"
+
+
+# ---------- Your sign-ins ----------
+
+SESSIONS = [
+    {"id": 7, "created_at": "2026-12-26T08:00:00", "last_seen_at": "2026-12-26T08:30:00",
+     "expires_at": "2026-12-26T20:00:00", "current": True, "client_ip": "192.0.2.10",
+     "user_agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"},
+    {"id": 3, "created_at": "2026-12-25T22:00:00", "last_seen_at": "2026-12-25T23:00:00",
+     "expires_at": "2026-12-26T10:00:00", "current": False, "client_ip": "198.51.100.4",
+     "user_agent": "<img src=x onerror=alert(1)>"},
+]
+
+
+def test_your_sign_ins_lists_each_with_this_browser_marked(js):
+    html = _render(js, "renderSettings", {"user": OPERATOR, "settingsTab": "tokens", "apiTokens": [],
+                                          "tokenCreated": None, "sessions": SESSIONS})
+    assert "Your sign-ins" in html and "Firefox on Linux" in html and "This browser" in html
+    assert "192.0.2.10" in html and "198.51.100.4" in html
+    assert "Sign out everywhere else" in html and "endOtherSessions(1)" in html
+    assert "<img src=x" not in html  # a User-Agent is the client's text, never markup
+
+
+def test_no_sign_out_everywhere_else_with_only_this_browser(js):
+    html = _render(js, "renderSettings", {"user": OPERATOR, "settingsTab": "tokens", "apiTokens": [],
+                                          "tokenCreated": None, "sessions": SESSIONS[:1]})
+    assert "Sign out everywhere else" not in html
+
+
+@pytest.mark.parametrize("ua, label", [
+    ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36 Edg/141.0", "Edge on Windows"),
+    ("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", "Safari on macOS"),
+    ("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36", "Chrome on Android"),
+    ("curl/8.5.0", "curl"),
+    ("", ""),
+])
+def test_describe_agent(js, ua, label):
+    assert js.eval(f"describeAgent({json.dumps(ua)})") == label

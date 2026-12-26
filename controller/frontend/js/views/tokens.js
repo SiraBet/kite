@@ -168,3 +168,64 @@ function copyTokenField(id, btn){
     setTimeout(() => { btn.textContent = original; }, 1500);
   }).catch(() => toast('Could not copy automatically — select the text and copy manually.', 'warning'));
 }
+
+
+/* ============================== YOUR SIGN-INS ============================== */
+// The signed-in user's own console sign-ins (GET /auth/sessions), so one
+// they don't recognise can be ended without changing their password.
+
+// "Firefox on Linux" from a User-Agent, or '' when it isn't recognisable.
+// Only a label: the full string is in the row's title.
+function describeAgent(ua){
+  if(!ua) return '';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
+    : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /curl\//.test(ua) ? 'curl' : '';
+  const os = /Windows/.test(ua) ? 'Windows' : /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android'
+    : /Mac OS X|Macintosh/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+  return browser && os ? `${browser} on ${os}` : browser || os;
+}
+function renderSessions(){
+  const rows = state.sessions;
+  const cols = 'minmax(0,1.6fr) 1fr 0.9fr 0.9fr 110px';
+  const others = (rows || []).filter(s => !s.current).length;
+  return `
+    <div class="tok-head" style="margin-top:28px">
+      <div>
+        <p class="card-title" style="margin:0">Your sign-ins</p>
+        <p class="card-help" style="margin:2px 0 0">Where you're signed in to this console. End any you don't recognise, then change your password if it may have leaked.</p>
+      </div>
+      ${others ? `<button class="danger-outline" onclick="endOtherSessions(${others})">Sign out everywhere else</button>` : ''}
+    </div>
+    ${rows===null ? '<div class="loading-rows"><div class="skeleton" style="height:38px"></div></div>' : `
+    <div class="panel">
+      <div class="panel-head" style="grid-template-columns:${cols}">
+        <div>Browser</div><div>Address</div><div>Signed in</div><div>Last used</div><div></div>
+      </div>
+      ${rows.map(s => `
+        <div class="panel-row" style="grid-template-columns:${cols}">
+          <div style="font-size:12.5px;overflow-wrap:anywhere" title="${esc(s.user_agent||'')}">${esc(describeAgent(s.user_agent) || (s.user_agent ? 'Other' : 'Unknown'))}${s.current ? ' <span class="badge info" style="font-size:10px">This browser</span>' : ''}</div>
+          <div class="mono secondary" style="font-size:11.5px;overflow-wrap:anywhere">${esc(s.client_ip || '—')}</div>
+          <div class="mono secondary" style="font-size:11.5px" title="${fmtTs(s.created_at)} UTC">${relTime(s.created_at)}</div>
+          <div class="mono" style="font-size:11.5px">${s.current ? 'now' : relTime(s.last_seen_at)}</div>
+          <div style="text-align:right"><button class="${s.current ? '' : 'danger-outline'}" style="padding:4px 10px;font-size:11.5px" onclick="endSession(${s.id}, ${s.current})">${s.current ? 'Sign out' : 'End'}</button></div>
+        </div>`).join('')}
+      <div class="pager"><span>A sign-in also ends after 12 hours, or sooner when it's idle.</span></div>
+    </div>`}`;
+}
+async function endSession(id, current){
+  try{
+    await api.endSession(id);
+    if(current){ stopPolls(); state.user = null; render(); return; }
+    await loadSessions();
+    toast('That sign-in has ended.', 'success');
+  }catch(e){ toast(e.message, 'danger'); }
+}
+async function endOtherSessions(count){
+  const ok = await confirmDialog({title:'Sign out everywhere else', message:`End your ${count} other sign-in${count===1?'':'s'}? This browser stays signed in.`, confirmLabel:'Sign out', danger:true});
+  if(!ok) return;
+  try{
+    const r = await api.endOtherSessions();
+    await loadSessions();
+    toast(`${r.removed} other sign-in${r.removed===1?'':'s'} ended.`, 'success');
+  }catch(e){ toast(e.message, 'danger'); }
+}

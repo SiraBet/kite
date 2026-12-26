@@ -116,6 +116,27 @@ def patch_user(user_id: int, payload: schemas.UserPatch, db: Session = Depends(g
     return target
 
 
+@router.post("/{user_id}/sign-out")
+def sign_out_user(user_id: int, db: Session = Depends(get_db), user: models.User = Depends(require_role("admin"))):
+    """
+    Ends every console sign-in of one account, without touching its
+    password or API tokens: for a lost laptop or a shared machine, where
+    a password reset would be more than the problem needs. Not for
+    yourself, which would end this very sign-in; use your own sign-ins
+    list for that.
+    """
+    if user_id == user.id:
+        raise HTTPException(400, "Sign yourself out from your own sign-ins list")
+    target = db.query(models.User).filter(models.User.id == user_id).first()
+    if not target:
+        raise HTTPException(404, "User not found")
+    removed = db.query(models.Session).filter(models.Session.user_id == user_id).delete()
+    db.commit()
+    audit.log(db, actor=user.username, role=user.role, action="user_signed_out",
+              detail=f"{target.username}: {removed} sign-in(s) ended by {user.username}", tone="warning")
+    return {"ok": True, "removed": removed}
+
+
 @router.delete("/{user_id}")
 def delete_user(user_id: int, db: Session = Depends(get_db), user: models.User = Depends(require_role("admin"))):
     if user_id == user.id:

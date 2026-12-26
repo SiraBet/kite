@@ -815,6 +815,17 @@ class ApiTokenCreate(BaseModel):
         return v
 
 
+class SessionOut(BaseModel):
+    """One of the caller's own console sign-ins (GET /auth/sessions)."""
+    id: int
+    created_at: Optional[datetime]
+    last_seen_at: Optional[datetime]
+    expires_at: datetime
+    user_agent: Optional[str]
+    client_ip: Optional[str]
+    current: bool
+
+
 class ApiTokenOut(BaseModel):
     id: int
     name: str
