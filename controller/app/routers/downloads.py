@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import agent_package, agent_releases, controller_ca, models, repo_signing
+from .. import agent_package, agent_releases, apt_repo, controller_ca, models, repo_signing
 from ..auth import get_current_user
 from ..db import get_db
 from ..security import hash_secret
@@ -70,7 +70,8 @@ class AgentArtifact(BaseModel):
     # available" without saying why sends someone hunting; this says what
     # to run and on which machine.
     build_command: Optional[str] = None
-    # The dnf repo only: whether hosts can check signatures (app/repo_signing.py).
+    # The dnf and apt repos only: whether hosts can check signatures
+    # (app/repo_signing.py, app/apt_repo.py).
     signed: Optional[bool] = None
 
 
@@ -171,7 +172,8 @@ def _describe_linux_bundle() -> AgentArtifact:
 def list_agent_downloads(user: models.User = Depends(get_current_user)):
     """What this controller can hand out, and what it is missing."""
     # Windows first: existing callers index [0] for it.
-    return [_describe(platform) for platform in CATALOG] + [_describe_linux_bundle(), _describe_rpm_repo()]
+    return [_describe(platform) for platform in CATALOG] + [_describe_linux_bundle(), _describe_rpm_repo(),
+                                                            _describe_apt_repo()]
 
 
 def _describe_rpm_repo() -> AgentArtifact:
@@ -183,6 +185,17 @@ def _describe_rpm_repo() -> AgentArtifact:
                              signed=repo_signing.repo_signed(agent_releases.REPO_DIR))
     if not rpms:
         artifact.build_command = "agent-linux/packaging/build.sh"
+    return artifact
+
+
+def _describe_apt_repo() -> AgentArtifact:
+    """The Debian/Ubuntu apt repo: the newest .deb in it, and whether it's signed."""
+    newest = max(apt_repo.debs(), key=lambda p: agent_releases.version_key(p.name), default=None)
+    artifact = AgentArtifact(platform="debian", label="Debian / Ubuntu (apt repo)",
+                             filename=newest.name if newest else "", available=bool(newest), url=apt_repo.URL_PATH,
+                             signed=apt_repo.apt_repo_signed())
+    if not newest:
+        artifact.build_command = "agent-linux/packaging/build-deb.sh"
     return artifact
 
 

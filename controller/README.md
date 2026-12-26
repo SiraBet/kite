@@ -639,6 +639,45 @@ keeps the old setting until someone removes
 `/etc/pki/rpm-gpg/RPM-GPG-KEY-kite` on the host and restarts the
 agent.
 
+## The agent's apt repo (Debian and Ubuntu)
+
+The controller also serves `repo/apt/` as a flat apt repository at
+`/repo/apt`, for the agent's `.deb` (`agent-linux/packaging/build-deb.sh`).
+On every start it indexes the packages there (`Packages`, `Release`) and
+signs the index with the same key as the dnf repo, as `InRelease` and
+`Release.gpg`, publishing the key as `repo/apt/kite-agent.gpg`. Only
+`gnupg2` is needed: the index is built by the controller itself. After
+copying a `.deb` in by hand, publish it straight away with
+
+```bash
+cd /opt/kite-controller && sudo -u kite venv/bin/python -m app.apt_repo
+```
+
+A Debian or Ubuntu host can then use it. With the default self-signed
+certificate, apt has to be given the controller's CA first: fetch it,
+check its fingerprint against the one the console shows, and point apt
+at it. With a public certificate, skip the CA lines and the `--cacert`.
+
+```bash
+sudo install -d -m 700 /etc/kite   # where enroll.py pins the same CA
+sudo curl -fsSk https://<controller>/download/ca.crt -o /etc/kite/controller-ca.crt
+openssl x509 -in /etc/kite/controller-ca.crt -noout -fingerprint -sha256   # compare with the console
+echo 'Acquire::https::<controller>::CaInfo "/etc/kite/controller-ca.crt";' \
+  | sudo tee /etc/apt/apt.conf.d/90kite-agent
+sudo curl -fsS --cacert /etc/kite/controller-ca.crt https://<controller>/repo/apt/kite-agent.gpg \
+  -o /usr/share/keyrings/kite-agent.gpg
+echo "deb [signed-by=/usr/share/keyrings/kite-agent.gpg] https://<controller>/repo/apt ./" \
+  | sudo tee /etc/apt/sources.list.d/kite-agent.list
+sudo apt-get update && sudo apt-get install -y kite-agent
+```
+
+apt checks every index against that key and every package against the
+index, so a tampered package is refused even from the right address.
+
+Releases and the Docker image don't put a `.deb` in `repo/apt/` yet, and
+the console's **Add machine** command for Debian and Ubuntu still uses
+the agent bundle; both are the next steps.
+
 ### The controller's certificate authority
 
 With the default self-signed setup, Caddy issues the controller's
