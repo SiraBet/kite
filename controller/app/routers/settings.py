@@ -272,6 +272,8 @@ def update_setting(key: str, payload: schemas.SettingUpdate, db: DbSession = Dep
         raise HTTPException(400, "run_start_timeout_hours must be a whole number of hours from 0 to 720 (0 = never expire)")
     if key == "db_backup_keep" and not (payload.value.isdigit() and int(payload.value) <= 365):
         raise HTTPException(400, "db_backup_keep must be a whole number from 0 to 365 (0 = no backups)")
+    if key == "session_idle_minutes" and not (payload.value.isdigit() and int(payload.value) <= 720):
+        raise HTTPException(400, "session_idle_minutes must be a whole number of minutes from 0 to 720 (0 = off)")
     if key == "audit_keep_days" and not (payload.value.isdigit() and int(payload.value) <= 3650):
         raise HTTPException(400, "audit_keep_days must be a whole number of days from 0 to 3650 (0 = keep all)")
     if key in ("require_ticket", "patch_skip_uninstallable", "snapshot_cleanup", "vuln_feed_enabled",

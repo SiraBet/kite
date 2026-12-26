@@ -549,6 +549,10 @@ class Session(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     expires_at = Column(DateTime, nullable=False)
+    # When it was last used, to the minute (auth.SESSION_SEEN_RESOLUTION);
+    # NULL means not since it was created. An idle session ends after
+    # session_idle_minutes, however long it had left.
+    last_seen_at = Column(DateTime, nullable=True)
 
     user = relationship("User")
 

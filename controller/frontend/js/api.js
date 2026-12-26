@@ -6,6 +6,8 @@
 // `asText` is for the endpoints that return a file body rather than JSON
 // (a stage script's source). They still need the 401 handling below, which
 // is the whole reason they go through here instead of calling fetch directly.
+// The controller's answer when it ends an idle sign-in (app/auth.py).
+const IDLE_SIGN_OUT = 'Signed out after being idle';
 async function apiCall(method, path, body, isForm, asText){
   const opts = { method, headers: {} };
   if(body !== undefined){
@@ -19,7 +21,14 @@ async function apiCall(method, path, body, isForm, asText){
     stopPolls();
     const wasSignedIn = !!state.user;
     state.user = null;
-    if(wasSignedIn) render();
+    if(wasSignedIn){
+      // Say why, when the controller ended an idle sign-in, rather than
+      // leave the person wondering whether something broke.
+      let detail = '';
+      try { detail = (await res.json()).detail || ''; } catch(e){}
+      if(detail === IDLE_SIGN_OUT) state.loginError = 'You were signed out after being idle. Sign in again to continue.';
+      render();
+    }
     throw new Error('Session expired — please log in again.');
   }
   if(!res.ok){

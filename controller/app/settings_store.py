@@ -69,6 +69,13 @@ DEFAULTS = {
     # agent self-update to it on its next idle poll. See app/routers/agent.py.
     "agent_target_version": "",
 
+    # --- Sign-in ---
+    # A console sign-in unused for this long ends, even inside its 12
+    # hours: a browser left signed in on a shared or lost machine stops
+    # working. 0 = off. The fleet page's own refresh counts as use, so a
+    # wall display on it stays signed in. See app/auth.py.
+    "session_idle_minutes": "60",
+
     # --- SSO / LDAP ---
     "ldap_enabled": "false",
     "ldap_server_uri": "",       # e.g. "ldaps://dc.example.com:636" or "ldap://dc.example.com:389"

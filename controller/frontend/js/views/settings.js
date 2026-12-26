@@ -274,6 +274,11 @@ function renderSettings(){
       </div>
       <pre id="password-reset-value" class="mono" style="font-size:12.5px;background:var(--surface-1);padding:10px;border-radius:var(--radius);overflow-x:auto">${esc(state.passwordResetResult.new_password)}</pre>
     </div>` : ''}`}
+    <div class="field-row" style="margin-bottom:14px;align-items:center;gap:10px;font-size:13px">
+      Sign out anyone idle for <input id="session-idle-minutes" type="number" min="0" max="720" style="width:72px" value="${esc((state.settings||{}).session_idle_minutes ?? '60')}"> minutes
+      <button onclick="saveSessionIdle()">Save</button>
+      <span class="muted" style="font-size:11.5px">every sign-in also ends after 12 hours · 0 = only that</span>
+    </div>
     <div class="card">
       <p class="card-help">Add a user</p>
       <div class="field-row" style="margin-bottom:8px">
@@ -360,6 +365,15 @@ async function saveBackupKeep(){
     await loadSettings();
     loadDbBackups();
     toast(keep === '0' ? 'Daily backups are off.' : `Keeping the newest ${keep} daily backups.`, 'success');
+  }catch(e){ toast(e.message, 'danger'); }
+}
+async function saveSessionIdle(){
+  const minutes = (document.getElementById('session-idle-minutes') || {}).value || '';
+  if(!/^\d+$/.test(minutes) || +minutes > 720){ toast('A whole number of minutes from 0 to 720.', 'danger'); return; }
+  try{
+    await api.updateSetting('session_idle_minutes', minutes);
+    await loadSettings();
+    toast(minutes === '0' ? 'Sign-ins last their full 12 hours.' : `Anyone idle for ${minutes} minutes is signed out.`, 'success');
   }catch(e){ toast(e.message, 'danger'); }
 }
 async function saveAuditKeep(){
