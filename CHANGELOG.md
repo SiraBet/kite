@@ -38,8 +38,13 @@ agents share one version number and are released together.
   out, even inside its 12 hours, and the sign-in page says why. Change it
   under Settings → Users (`session_idle_minutes`, 0 = off). The fleet
   page's refresh counts as use; API tokens aren't affected.
-- **Database:** two additive migrations (`0028_schedule_week_of_month`,
-  `0029_session_last_seen`), applied automatically on start.
+- **Your sign-ins.** Settings → API tokens lists where you're signed in
+  (browser, address, last used), and you can end any of them or sign out
+  everywhere else. An admin can sign another account out everywhere from
+  the Users list without resetting its password.
+- **Database:** three additive migrations (`0028_schedule_week_of_month`,
+  `0029_session_last_seen`, `0030_session_client`), applied automatically
+  on start.
 
 ## 1.1.0 — 2026-11-12
 

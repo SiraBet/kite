@@ -123,7 +123,7 @@ function navigate(id){
   if(id==='audit') loadAudit();
   if(id==='settings'){
     if(!atLeast(state.user.role, 'admin')) state.settingsTab = 'tokens';
-    if(state.settingsTab==='tokens') loadApiTokens();
+    if(state.settingsTab==='tokens'){ loadApiTokens(); loadSessions(); }
     if(atLeast(state.user.role, 'admin')){ loadSettings(); loadUsers(); loadProxmoxConnections(); loadAgentUpdates(); loadDbBackups(); if(state.checklistItems===null) loadChecklistItems(); }
   }
   if(id==='schedules'){

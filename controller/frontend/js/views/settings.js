@@ -39,7 +39,7 @@ function setSettingsTab(id){
   state.pmForm = null;
   state.pmEditing = null;
   state.pmRowTest = null;
-  if(id==='tokens') loadApiTokens();
+  if(id==='tokens'){ loadApiTokens(); loadSessions(); }
   if(id==='connections' || id==='policy') loadProxmoxConnections();
   if(id==='vulns') loadVulnStatus();
   render();
@@ -55,7 +55,8 @@ function renderSettings(){
       <div class="fleet-tabs">
         ${tabs.map(t=>`<button class="fleet-tab ${t.id==='tokens'?'active':''}" onclick="setSettingsTab('${t.id}')">${t.label}</button>`).join('')}
       </div>
-      ${renderApiTokens()}`;
+      ${renderApiTokens()}
+      ${renderSessions()}`;
   }
   const ticketOn = requireTicket();
   const skipOn = !!state.settings && state.settings.patch_skip_uninstallable === 'true';
@@ -262,7 +263,8 @@ function renderSettings(){
           <div><span class="badge ${u.auth_source==='ldap'?'info':'neutral'}" style="text-transform:uppercase;font-size:10px">${u.auth_source==='ldap'?'LDAP':'Local'}</span></div>
           <div>${u.auth_source==='ldap'
             ? `<span style="font-size:11px;color:var(--text-muted)">Managed by LDAP</span>`
-            : `<button style="padding:5px 10px;font-size:11px" onclick="openPasswordReset(${u.id},'${jsq(u.username)}')">Reset password</button>${u.must_change_password ? '<div class="muted" style="font-size:10.5px;margin-top:3px">must choose a password</div>' : ''}`}</div>
+            : `<button style="padding:5px 10px;font-size:11px" onclick="openPasswordReset(${u.id},'${jsq(u.username)}')">Reset password</button>${u.must_change_password ? '<div class="muted" style="font-size:10.5px;margin-top:3px">must choose a password</div>' : ''}`}
+            ${u.username !== state.user.username ? `<button style="padding:5px 10px;font-size:11px;margin-top:4px" title="End every sign-in of this account; its password and API tokens stay" onclick="signOutUser(${u.id},'${jsq(u.username)}')">Sign out</button>` : ''}</div>
           <div>${u.username !== state.user.username ? `<button class="danger-ghost" onclick="removeUser(${u.id})">✕</button>` : ''}</div>
         </div>`).join('')}
     </div>
@@ -810,6 +812,14 @@ async function saveLdapSettings(){
     await loadSettings();
     toast('LDAP settings saved.', 'success');
   }catch(e){ errEl.innerHTML = errorBanner(e.message); }
+}
+async function signOutUser(id, username){
+  const ok = await confirmDialog({title:'Sign out everywhere', message:`End every sign-in of ${username}? Their password and API tokens stay as they are.`, confirmLabel:'Sign out', danger:true});
+  if(!ok) return;
+  try{
+    const r = await api.signOutUser(id);
+    toast(r.removed ? `${username} is signed out (${r.removed} sign-in${r.removed===1?'':'s'} ended).` : `${username} wasn't signed in anywhere.`, 'success');
+  }catch(e){ toast(e.message, 'danger'); }
 }
 async function updateUserRole(id, role){
   try{ await api.patchUser(id, {role}); await loadUsers(); toast('Role updated.', 'success'); }

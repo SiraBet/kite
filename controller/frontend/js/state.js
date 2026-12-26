@@ -81,6 +81,7 @@ const state = {
   pmEditing: null,        // id of the connection being edited; null = the form adds a new one
   pmRowTest: null,        // {id, result} for a Test pressed on a saved connection
   fleetSection: 'hosts',  // hosts | coverage -- the two pages under Fleet
+  sessions: null,         // GET /auth/sessions: the signed-in user's own sign-ins
   apiTokens: null,        // GET /tokens (or ?all=true); null until fetched
   apiTokensAll: false,    // admin "All users" toggle
   tokenForm: {name: '', days: 90},

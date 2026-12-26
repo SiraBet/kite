@@ -553,6 +553,10 @@ class Session(Base):
     # NULL means not since it was created. An idle session ends after
     # session_idle_minutes, however long it had left.
     last_seen_at = Column(DateTime, nullable=True)
+    # Where it was signed in from, shown only to the account's owner (GET
+    # /auth/sessions) so a sign-in they don't recognise stands out.
+    user_agent = Column(String, nullable=True)
+    client_ip = Column(String, nullable=True)
 
     user = relationship("User")
 

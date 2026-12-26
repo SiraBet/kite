@@ -108,6 +108,11 @@ async function loadProxmoxConnections(){
   catch(e){ state.loadError = `Couldn't load Proxmox connections: ${e.message}`; state.pmConnections = []; }
   if(state.nav==='settings' || state.nav==='host') render();
 }
+async function loadSessions(){
+  try{ state.sessions = await api.listSessions(); }
+  catch(e){ state.loadError = `Couldn't load your sign-ins: ${e.message}`; state.sessions = []; }
+  if(state.nav==='settings') render();
+}
 async function loadApiTokens(){
   try{ state.apiTokens = await api.listTokens(state.apiTokensAll); }
   catch(e){ state.loadError = `Couldn't load API tokens: ${e.message}`; state.apiTokens = []; }

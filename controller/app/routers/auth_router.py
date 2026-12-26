@@ -1,12 +1,14 @@
 import secrets
+from datetime import datetime
+from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Response, Request
 from sqlalchemy.orm import Session as DbSession
 
 from .. import models, schemas, audit, ldap_auth
 from ..db import get_db
-from ..auth import (get_current_user, create_session, find_user, use_secure_cookie,
-                    SESSION_COOKIE_NAME, SESSION_TTL_HOURS)
+from ..auth import (get_current_user, create_session, find_user, require_session_user,
+                    use_secure_cookie, SESSION_COOKIE_NAME, SESSION_TTL_HOURS)
 from ..security import verify_password, hash_password, hash_secret, PasswordHasherBusy
 from ..rate_limit import limiter
 
@@ -102,7 +104,7 @@ def _login(request: Request, payload: schemas.LoginRequest, response: Response, 
             audit.log(db, actor="system", role="controller", action="user_provisioned",
                       detail=f"{user.username} ({user.role}) via LDAP", tone="success")
 
-    token = create_session(db, user)
+    token = create_session(db, user, request)
     response.set_cookie(
         SESSION_COOKIE_NAME, token,
         httponly=True, samesite="lax", secure=use_secure_cookie(request),
@@ -122,6 +124,56 @@ def logout(request: Request, response: Response, db: DbSession = Depends(get_db)
             db.commit()
     response.delete_cookie(SESSION_COOKIE_NAME)
     return {"ok": True}
+
+
+# ---------- the caller's own sign-ins ----------
+# So someone can see where they're signed in, and end a sign-in they
+# don't recognise, without changing their password. Console only: an API
+# token can neither see nor end sessions (require_session_user).
+
+def _current_digest(request: Request) -> str:
+    return hash_secret(request.cookies.get(SESSION_COOKIE_NAME) or "")
+
+
+@router.get("/sessions", response_model=List[schemas.SessionOut])
+def list_my_sessions(request: Request, db: DbSession = Depends(get_db),
+                     user: models.User = Depends(require_session_user)):
+    current = _current_digest(request)
+    rows = (db.query(models.Session)
+            .filter(models.Session.user_id == user.id, models.Session.expires_at > datetime.utcnow())
+            .order_by(models.Session.created_at.desc()).all())
+    return [schemas.SessionOut(id=s.id, created_at=s.created_at, last_seen_at=s.last_seen_at or s.created_at,
+                               expires_at=s.expires_at, user_agent=s.user_agent, client_ip=s.client_ip,
+                               current=s.token == current) for s in rows]
+
+
+@router.delete("/sessions/{session_id}")
+def end_my_session(session_id: int, request: Request, response: Response, db: DbSession = Depends(get_db),
+                   user: models.User = Depends(require_session_user)):
+    # Filtered by owner, so another account's session id is simply not found.
+    sess = db.query(models.Session).filter(models.Session.id == session_id,
+                                           models.Session.user_id == user.id).first()
+    if not sess:
+        raise HTTPException(404, "No such sign-in")
+    was_current = sess.token == _current_digest(request)
+    db.delete(sess)
+    db.commit()
+    if was_current:
+        response.delete_cookie(SESSION_COOKIE_NAME)
+    audit.log(db, actor=user.username, role=user.role, action="session_signed_out",
+              detail=f"{user.username} ended one of their sign-ins" + (" (this one)" if was_current else ""))
+    return {"ok": True, "current": was_current}
+
+
+@router.post("/sessions/sign-out-others")
+def end_my_other_sessions(request: Request, db: DbSession = Depends(get_db),
+                          user: models.User = Depends(require_session_user)):
+    removed = db.query(models.Session).filter(models.Session.user_id == user.id,
+                                              models.Session.token != _current_digest(request)).delete()
+    db.commit()
+    audit.log(db, actor=user.username, role=user.role, action="session_signed_out",
+              detail=f"{user.username} signed out {removed} other sign-in(s)")
+    return {"ok": True, "removed": removed}
 
 
 @router.get("/me", response_model=schemas.MeOut)
