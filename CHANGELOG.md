@@ -24,6 +24,11 @@ agents share one version number and are released together.
   by fingerprint first, and an agent installed from the `.deb` updates
   itself through apt. Patch runs hold the agent's package, so it only
   moves when an update to it is asked for, as on dnf.
+- With a publicly trusted certificate, set `KITE_PUBLIC_CERT=true`
+  (`controller-install.sh --domain` sets it) and every enrol command
+  checks the controller's certificate normally instead of turning checks
+  off. When a command does still turn them off, the console says so and
+  how to avoid it.
 - **Database:** one additive migration (`0028_schedule_week_of_month`),
   applied automatically on start.
 

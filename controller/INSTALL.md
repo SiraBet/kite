@@ -22,7 +22,9 @@ first start and kept in the data volume.
 - **The admin password is printed once.** If you lose it, run
   `docker compose exec controller python tools/reset_admin_password.py`.
 - **Port 443 already taken?** Run `KITE_HTTPS_PORT=8443 docker compose up -d`.
-- **A real domain:** edit `docker/Caddyfile`.
+- **A real domain:** edit `docker/Caddyfile`, and set
+  `KITE_PUBLIC_CERT=true` in `.env` so enrol commands check the
+  Let's Encrypt certificate instead of turning checks off.
 - **Overrides** such as Proxmox credentials, SMTP or a pinned enrolment
   secret: copy `.env.example` to `.env`.
 - **Upgrade:** `git pull && docker compose up -d --build`. Migrations run

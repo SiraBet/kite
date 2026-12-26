@@ -373,6 +373,18 @@ function addMachineDownload(a){
   }
   return `<span class="dash-row-meta">Linux agent bundle not staged on this controller — run <code class="mono">${esc((entry && entry.build_command) || 'build-release.sh')}</code> there. The command above still works.</span>`;
 }
+// What the command above trusts (enrollTls in host-detail.js). Turning
+// certificate checks off is said out loud, with how to avoid it.
+function enrollTlsHelp(){
+  const tls = enrollTls();
+  if(tls === 'pin'){
+    return `<p class="card-help" style="margin:7px 0 0">Checks the controller's certificate authority before trusting it — SHA-256 <span class="mono" style="overflow-wrap:anywhere">${esc(controllerCaFingerprint())}</span>, the same fingerprint your browser shows for it.</p>`;
+  }
+  if(tls === 'public'){
+    return `<p class="card-help" style="margin:7px 0 0">Checks the controller's certificate against the host's trusted authorities, like any other site.</p>`;
+  }
+  return `<p class="card-help" style="margin:7px 0 0;color:var(--warning)">This command turns certificate checks off: the controller has no certificate authority to pin${window.location.protocol === 'https:' ? '' : ', and this page is plain http'}. Give it one with <code class="mono">KITE_CA_CERT</code>, or set <code class="mono">KITE_PUBLIC_CERT=true</code> if its certificate is publicly trusted.</p>`;
+}
 function renderAddMachine(){
   const a = state.addMachine;
   const connected = addMachineConnected();
@@ -415,7 +427,7 @@ function renderAddMachine(){
                 <button style="padding:4px 9px;font-size:11px" onclick="copyEnrollCmd(this)">Copy</button>
               </div>
               <pre id="enroll-cmd" class="cmd-block">${esc(enrollCommand(a.platform, a.result))}</pre>
-              ${controllerCaFingerprint() ? `<p class="card-help" style="margin:7px 0 0">Checks the controller's certificate authority before trusting it — SHA-256 <span class="mono" style="overflow-wrap:anywhere">${esc(controllerCaFingerprint())}</span>, the same fingerprint your browser shows for it.</p>` : ''}
+              ${enrollTlsHelp()}
               <p class="card-help" style="margin:7px 0 0">Token for <strong>${esc(a.result.hostname)}</strong> — single-use, expires ${fmtTs(a.result.expires_at)}.</p>
             </div>
             <div style="display:flex;gap:8px">${addMachineDownload(a)}</div>

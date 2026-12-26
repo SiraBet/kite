@@ -114,12 +114,12 @@ Stated plainly rather than left to be discovered.
   replication, and the three background loops assume a single instance.
   Running two controllers needs the Postgres option below plus leader
   election.
-- **Debian-family hosts use the apt repo only where they can check the
-  controller.** The console's enrol command installs the `.deb` from the
-  signed apt repo when the controller publishes a CA to pin and is
-  reached over https. Otherwise (a public certificate, or no CA under
-  Docker) it still installs from the agent bundle with certificate
-  checks off, and those hosts keep updating from the bundle.
+- **Enrol commands turn certificate checks off when there's nothing to
+  check against.** With a CA to pin, or a public certificate
+  (`KITE_PUBLIC_CERT`), every command checks the controller, and Debian
+  hosts install from the signed apt repo. With neither (e.g. Docker
+  without `KITE_CA_CERT`) or over plain http, they still use `-k` /
+  `--insecure`, and the console says so beside the command.
 - **Schedules are in UTC.** A weekday and an hour, every week or on the
   1st to 4th or last of that weekday in a month. There is no time zone
   per schedule, so a local-time window moves by an hour across daylight
@@ -238,8 +238,6 @@ each needs leader election or a shared lock first.
 ### Smaller items
 
 - A browser pass over the console, and screenshots in the README.
-- Offer the apt-repo enrol command with a public certificate too, where
-  no CA needs pinning.
 - Checklist reordering.
 - LDAP group-to-role mapping.
 - A macOS agent.

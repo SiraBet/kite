@@ -679,7 +679,8 @@ source checkout put the agent's `.deb` in `repo/apt/` (the installer
 needs `dpkg-deb`, from EPEL's `dpkg`, to build it). The console's
 **Add machine** command for Debian and Ubuntu does the steps above
 itself, with the fingerprint filled in, whenever the repo is signed and
-there's a CA to pin. Keep the source file's name, `kite-agent.list`: an
+there's a CA to pin (with a public certificate, `KITE_PUBLIC_CERT`, it
+leaves out the CA lines). Keep the source file's name, `kite-agent.list`: an
 agent installed this way updates itself through apt, and refreshes just
 that source to do it.
 
@@ -707,8 +708,17 @@ docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./controller-
 ```
 
 then mount that file into the controller container and point
-`KITE_CA_CERT` at it. Without a root to publish, enrol commands
-keep turning certificate checks off, as before.
+`KITE_CA_CERT` at it.
+
+With a publicly trusted certificate there's no root to publish and
+nothing to pin. Set `KITE_PUBLIC_CERT=true` (`controller-install.sh
+--domain` does it for you) and the enrol commands check the certificate
+against each host's trusted authorities, like any other site, with no
+`-k`, `--insecure` or `sslverify=0`. If it's set and the certificate
+isn't in fact trusted, hosts refuse to enrol rather than connect
+unchecked. A root to pin wins over it. With neither, the enrol commands
+have to turn certificate checks off, and the console says so under the
+command.
 
 If Caddy's data is lost, it makes a new root, and hosts that pinned the
 old one can't connect until they're enrolled again.

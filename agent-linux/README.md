@@ -159,7 +159,8 @@ sudo KITE_CONTROLLER=https://<controller> KITE_TOKEN=<token> \
 
 The controller serves the .deb from a signed apt repository (see
 "The agent's apt repo" in the controller README), and the console's
-enrol command installs from it when it can pin the controller's CA. An
+enrol command installs from it when it can check the controller's
+certificate (a CA to pin, or a public certificate). An
 agent installed from the .deb updates itself through apt: it refreshes
 `/etc/apt/sources.list.d/kite-agent.list` (every source, if that file
 isn't there), installs exactly the version the controller asks for, and
@@ -393,10 +394,10 @@ Stop.
 
 ## Known gaps (Debian/Ubuntu support specifically)
 
-- **Without a CA to pin, enrolment still uses the bundle.** The
-  console's command installs the `.deb` from the apt repo only when the
-  controller publishes a CA (the default self-signed setup) and is
-  reached over https; otherwise it installs the bundle with certificate
-  checks off, as before.
+- **Without a CA to pin or a public certificate, enrolment still uses
+  the bundle.** The console's command installs the `.deb` from the apt
+  repo when the controller publishes a CA (the default self-signed setup)
+  or says its certificate is public (`KITE_PUBLIC_CERT`), over https;
+  otherwise it installs the bundle with certificate checks off.
 - **macOS isn't covered at all** — a known gap, not silently ignored;
   see `controller/ROADMAP.md`.

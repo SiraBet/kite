@@ -191,6 +191,17 @@ if [[ ! -f "$INSTALL_DIR/.env" ]]; then
 else
   echo "  .env already exists — leaving it alone."
 fi
+if [[ -n "$DOMAIN" ]]; then
+  # Let's Encrypt below: a certificate hosts already trust, so the
+  # console's enrol commands check it normally instead of turning checks
+  # off (app/controller_ca.py). The one line of .env this script changes.
+  if grep -q '^KITE_PUBLIC_CERT=' "$INSTALL_DIR/.env"; then
+    sed -i 's/^KITE_PUBLIC_CERT=.*/KITE_PUBLIC_CERT=true/' "$INSTALL_DIR/.env"
+  else
+    echo 'KITE_PUBLIC_CERT=true' >> "$INSTALL_DIR/.env"
+  fi
+  echo "  KITE_PUBLIC_CERT=true: enrol commands check the Let's Encrypt certificate"
+fi
 
 echo "== Ownership =="
 chown -R "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR"
