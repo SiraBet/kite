@@ -2575,3 +2575,14 @@ def test_no_sign_out_everywhere_else_with_only_this_browser(js):
 ])
 def test_describe_agent(js, ua, label):
     assert js.eval(f"describeAgent({json.dumps(ua)})") == label
+
+
+def test_activity_log_offers_the_whole_log_and_keeps_csv_cells_plain(js):
+    html = _render(js, "renderAudit", {"user": ADMIN, "auditLog": [
+        {"ts": "2026-09-05T11:00:00", "actor": "dev", "role": "admin", "action": "login",
+         "detail": "ok", "tone": "neutral"}]})
+    assert 'href="/audit/export"' in html and "Download the whole log" in html
+    assert js.eval("auditCsvCell('=HYPERLINK(1)')") == "'=HYPERLINK(1)"
+    assert js.eval("auditCsvCell('-2')") == "'-2"
+    assert js.eval("auditCsvCell('web-01')") == "web-01"
+    assert js.eval("auditCsvCell('a,\"b\"')") == '"a,""b"""'
