@@ -674,9 +674,11 @@ sudo apt-get update && sudo apt-get install -y kite-agent
 apt checks every index against that key and every package against the
 index, so a tampered package is refused even from the right address.
 
-Releases and the Docker image don't put a `.deb` in `repo/apt/` yet, and
-the console's **Add machine** command for Debian and Ubuntu still uses
-the agent bundle; both are the next steps.
+Release tarballs, the Docker image and `controller-install.sh` from a
+source checkout put the agent's `.deb` in `repo/apt/` (the installer
+needs `dpkg-deb`, from EPEL's `dpkg`, to build it). The console's
+**Add machine** command for Debian and Ubuntu still uses the agent
+bundle; moving it, and agent self-update, to the apt repo is the next step.
 
 ### The controller's certificate authority
 

@@ -389,7 +389,7 @@ Stop.
 ## Known gaps (Debian/Ubuntu support specifically)
 
 - **The apt repo isn't used by default yet.** The controller serves and
-  signs one for the `.deb` (`/repo/apt`), but releases don't fill it, the
+  signs one for the `.deb` (`/repo/apt`), and releases fill it, but the
   console's enrol command installs from the agent bundle, and agents
   update themselves from that bundle rather than through apt.
 - **macOS isn't covered at all** — a known gap, not silently ignored;

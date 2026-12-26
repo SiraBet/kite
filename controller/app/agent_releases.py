@@ -43,6 +43,7 @@ DIST_DIR = Path(os.environ.get("KITE_DIST_DIR") or (PROJECT_ROOT / "dist"))
 LINUX_AGENT_BUNDLE = "kite-agent-linux.tar.gz"
 
 _RPM = re.compile(r"^kite-agent-(\d+(?:\.\d+)*)-[^-]+\.noarch\.rpm$")
+_DEB = re.compile(r"^kite-agent_(\d+(?:\.\d+)*)-[^_]+_all\.deb$")
 _BUNDLE_VERSION = re.compile(rb'^AGENT_VERSION = "(\d+(?:\.\d+)*)"', re.MULTILINE)
 _APT_FAMILIES = ("debian", "ubuntu")
 _bundle_cache = {}
@@ -68,6 +69,17 @@ def published(repo_dir: Path = None) -> list:
     except OSError:
         return []
     found = {m.group(1) for m in (_RPM.match(n) for n in names) if m}
+    return sorted(found, key=version_key, reverse=True)
+
+
+def published_debs(apt_dir: Path = None) -> list:
+    """Versions with a .deb in the apt repo (REPO_DIR/apt, app/apt_repo.py), newest first."""
+    d = apt_dir or (REPO_DIR / "apt")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return []
+    found = {m.group(1) for m in (_DEB.match(n) for n in names) if m}
     return sorted(found, key=version_key, reverse=True)
 
 
@@ -202,8 +214,9 @@ def seed_agents(seed_dir: Path, dist_dir: Path = None, repo_dir: Path = None) ->
     into the served directories where they are newer than what is there:
     so a fresh Docker install can enroll machines straight away, and
     `docker compose up --build` after an upgrade hands out the new agents
-    too. Never replaces a newer agent someone placed by hand. Returns what
-    was copied.
+    too. Never replaces a newer agent someone placed by hand. Covers the
+    Windows exe, the Debian/Ubuntu bundle, the RPM and the .deb (seed_dir/repo/apt).
+    Returns what was copied.
     """
     dist, repo = dist_dir or DIST_DIR, repo_dir or REPO_DIR
     seed_dist, seed_repo = seed_dir / "dist", seed_dir / "repo"
@@ -235,4 +248,14 @@ def seed_agents(seed_dir: Path, dist_dir: Path = None, repo_dir: Path = None) ->
         for key in seed_repo.glob("RPM-GPG-KEY-*"):
             shutil.copy2(key, repo / key.name)
         copied.append(f"agent RPM {newest[0]}")
+
+    # The .deb for the apt repo; the controller indexes and signs it on start.
+    seed_apt, apt = seed_repo / "apt", repo / "apt"
+    newest = published_debs(seed_apt)
+    if newest and version_key(newest[0]) > version_key((published_debs(apt) or [""])[0]):
+        apt.mkdir(parents=True, exist_ok=True)
+        for f in sorted(seed_apt.glob("*.deb")):
+            if not (apt / f.name).exists():
+                shutil.copy2(f, apt / f.name)
+        copied.append(f"agent .deb {newest[0]}")
     return copied

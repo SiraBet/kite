@@ -136,6 +136,23 @@ if [[ -n "$LINUX_VER" ]]; then
   fi
 fi
 
+# Debian/Ubuntu: the .deb for the apt repo at /repo/apt, which the
+# controller indexes and signs on start. dpkg-deb comes from EPEL's dpkg;
+# without it the hosts still have the bundle above.
+if [[ -n "$LINUX_VER" ]]; then
+  if ls "$INSTALL_DIR"/repo/apt/kite-agent_"$LINUX_VER"-*_all.deb >/dev/null 2>&1; then
+    echo "  Debian/Ubuntu .deb: $LINUX_VER, current"
+  else
+    command -v dpkg-deb >/dev/null 2>&1 || dnf install -y dpkg >/dev/null 2>&1 || true
+    if command -v dpkg-deb >/dev/null 2>&1 \
+       && OUT="$INSTALL_DIR/repo/apt" bash "$SRC_ROOT/agent-linux/packaging/build-deb.sh" >/dev/null 2>&1; then
+      echo "  Debian/Ubuntu .deb: $LINUX_VER built and published to /repo/apt"
+    else
+      echo "  Debian/Ubuntu .deb: not built (needs dpkg-deb, from EPEL's dpkg) — or use a release tarball"
+    fi
+  fi
+fi
+
 # Windows: cross-compiled with Go. Built when Go is already present; not
 # installed automatically (it is a large dependency most controllers do
 # not otherwise need — a release tarball ships the .exe prebuilt).
@@ -275,6 +292,9 @@ if compgen -G "$INSTALL_DIR/repo/*.rpm" >/dev/null; then
 else
   echo "  Linux:   not in this build. Install from a release tarball, or run"
   echo "           agent-linux/packaging/build.sh (needs rpmbuild) to build it here."
+fi
+if compgen -G "$INSTALL_DIR/repo/apt/*.deb" >/dev/null; then
+  echo "  Debian:  ready — apt repo at /repo/apt, signed on start with the same key"
 fi
 
 if [[ -n "$DOMAIN" ]]; then
