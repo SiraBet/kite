@@ -114,10 +114,11 @@ Stated plainly rather than left to be discovered.
   replication, and the three background loops assume a single instance.
   Running two controllers needs the Postgres option below plus leader
   election.
-- **No apt repository for the agent.** RPM packaging and a signed dnf
-  repo exist. A `.deb` can be built (`agent-linux/packaging/build-deb.sh`)
-  but is copied to hosts by hand, and Debian-family agents update
-  themselves from the controller's agent bundle rather than through apt.
+- **Debian-family hosts don't use the apt repo by default yet.** The
+  controller serves and signs an apt repository (`/repo/apt`) for the
+  agent's `.deb`, but releases and the Docker image don't fill it, the
+  console's enrol command still installs from the agent bundle, and
+  Debian-family agents update themselves from that bundle, not through apt.
 - **Schedules are in UTC.** A weekday and an hour, every week or on the
   1st to 4th or last of that weekday in a month. There is no time zone
   per schedule, so a local-time window moves by an hour across daylight
@@ -236,8 +237,8 @@ each needs leader election or a shared lock first.
 ### Smaller items
 
 - A browser pass over the console, and screenshots in the README.
-- An apt repository for the agent's `.deb`, signed by the controller as
-  its dnf repo is, so Debian-family agents install and update through apt.
+- Ship the agent's `.deb` in releases and the Docker image, and have the
+  Debian/Ubuntu enrol command and agent self-update use the apt repo.
 - Checklist reordering.
 - LDAP group-to-role mapping.
 - A macOS agent.

@@ -157,9 +157,11 @@ sudo KITE_CONTROLLER=https://<controller> KITE_TOKEN=<token> \
 `sudo apt-get remove kite-agent` stops and disables the agent and leaves
 `/etc/kite` and `/var/lib/kite` in place.
 
-The controller doesn't serve an apt repository yet, so a host installed
-from the .deb updates itself the way an `install-debian.sh` host does,
-from the controller's agent bundle. A host moving from `install-debian.sh`
+The controller can serve the .deb from a signed apt repository (see
+"The agent's apt repo" in the controller README). Agents don't update
+themselves through it yet: a host installed from the .deb updates itself
+the way an `install-debian.sh` host does, from the controller's agent
+bundle. A host moving from `install-debian.sh`
 to the package keeps its unit in `/etc/systemd/system`, which takes
 precedence over the package's; delete that copy and run
 `systemctl daemon-reload` after installing.
@@ -386,10 +388,9 @@ Stop.
 
 ## Known gaps (Debian/Ubuntu support specifically)
 
-- **No apt repository yet.** A `.deb` can be built
-  (`packaging/build-deb.sh`), but the controller doesn't serve or sign an
-  apt repository the way it does the dnf one, so the .deb is copied to
-  hosts by hand, and Debian-family agents update themselves from the
-  controller's agent bundle rather than through apt.
+- **The apt repo isn't used by default yet.** The controller serves and
+  signs one for the `.deb` (`/repo/apt`), but releases don't fill it, the
+  console's enrol command installs from the agent bundle, and agents
+  update themselves from that bundle rather than through apt.
 - **macOS isn't covered at all** — a known gap, not silently ignored;
   see `controller/ROADMAP.md`.

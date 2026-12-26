@@ -18,7 +18,7 @@ from .config import settings
 from .bootstrap import bootstrap_admin, bootstrap_checklist
 from .logging_config import setup_logging, logger
 from .rate_limit import limiter
-from . import (agent_releases, db_backups, jobs_engine, repo_signing, monitoring, network_inventory, proxmox_connections, scheduler,
+from . import (agent_releases, apt_repo, db_backups, jobs_engine, repo_signing, monitoring, network_inventory, proxmox_connections, scheduler,
                snapshot_retention, vulnerabilities)
 from .routers import (enroll, agent, hosts, tickets, defs, runs, audit_router, os_scripts, auth_router,
                        settings as settings_router, users, checklist, schedules, dashboard, downloads,
@@ -77,6 +77,16 @@ async def lifespan(app: FastAPI):
                 logger.info("agent_repo_signed key=%s rpms=%s", result["key"], ",".join(result["signed"]))
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             logger.warning("agent repo left unsigned: %s", e)
+    # The same for the Debian/Ubuntu packages, with the same key.
+    if apt_repo.debs():
+        try:
+            result = apt_repo.sign_apt_repo()
+            for name, why in result["skipped"].items():
+                logger.warning("agent_apt_repo_skipped deb=%s reason=%s", name, why)
+            if result["updated"]:
+                logger.info("agent_apt_repo_signed key=%s debs=%s", result["key"], ",".join(result["packages"]))
+        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+            logger.warning("agent apt repo left unsigned: %s", e)
     logger.info("kite-controller startup complete")
 
     tasks = {name: asyncio.create_task(loop()) for name, loop in BACKGROUND_LOOPS.items()}

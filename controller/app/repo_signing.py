@@ -34,11 +34,15 @@ def missing_tools() -> list:
     return [t for t in TOOLS if not shutil.which(t)]
 
 
-def _run(args, **kw) -> str:
+def _run(args, text=True, **kw):
+    """Run a signing tool with this controller's keyring. Its output, as text or (text=False) bytes."""
     env = dict(os.environ, GNUPGHOME=str(KEY_DIR))
-    out = subprocess.run(args, env=env, capture_output=True, text=True, timeout=300, **kw)
+    out = subprocess.run(args, env=env, capture_output=True, text=text, timeout=300, **kw)
     if out.returncode != 0:
-        raise RuntimeError(f"{args[0]} failed: {(out.stderr or out.stdout).strip()[-500:]}")
+        err = out.stderr or out.stdout
+        if isinstance(err, bytes):
+            err = err.decode("utf-8", "replace")
+        raise RuntimeError(f"{args[0]} failed: {err.strip()[-500:]}")
     return out.stdout
 
 

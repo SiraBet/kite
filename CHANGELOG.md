@@ -14,6 +14,10 @@ agents share one version number and are released together.
 - The Linux agent can be built as a **`.deb` for Debian and Ubuntu**
   (`agent-linux/packaging/build-deb.sh`). It installs the same files as
   the RPM, can enrol during the install, and apt upgrades and removes it.
+- The controller serves a **signed apt repository** for the agent's
+  `.deb` at `/repo/apt`, indexed and signed on every start with the same
+  key as the dnf repo (`python -m app.apt_repo` after adding a package
+  by hand).
 - **Database:** one additive migration (`0028_schedule_week_of_month`),
   applied automatically on start.
 
