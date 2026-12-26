@@ -113,6 +113,22 @@ def test_ubuntu_agents_update_only_to_the_version_the_bundle_holds(client, logge
     assert _poll(client, host, secret, "0.1.8").headers[HEADER] == "0.1.9"
 
 
+def test_debian_agents_update_from_the_apt_repo_when_there_is_no_bundle(client, logged_in, db, repo, dist):
+    """The Docker image and releases fill both; a controller with only the .deb still updates its hosts."""
+    (repo / "apt").mkdir()
+    (repo / "apt" / "kite-agent_0.1.11-1_all.deb").write_bytes(b"")
+    host, secret = make_host(db)
+    host.os_family = "ubuntu24"
+    db.commit()
+    assert HEADER not in _poll(client, host, secret, "0.1.10").headers          # reports its version
+    logged_in("admin")
+    assert client.post("/agents/updates", json={"version": "0.1.11", "host_id": host.id}).status_code == 200
+    assert _poll(client, host, secret, "0.1.10").headers[HEADER] == "0.1.11"
+    logged_in("viewer")
+    st = client.get("/agents/updates").json()
+    assert st["latest"] == "0.1.11" and st["debs"] == ["0.1.11"]
+
+
 def test_the_bundle_download_carries_its_checksum_and_version(client, dist):
     import hashlib
     _bundle(dist, "0.1.12")

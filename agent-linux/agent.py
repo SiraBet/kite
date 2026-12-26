@@ -1190,10 +1190,10 @@ class Agent:
         effect. Only ever called from an idle poll (see loop() below) —
         never while a job stage is in flight.
 
-        dnf-only for now: there's no .deb/apt repo for this agent yet
-        (same stated gap as Debian/Ubuntu packaging), so an
-        apt-based host just logs and skips rather than silently doing
-        nothing forever unexplained.
+        On Debian/Ubuntu it depends on how the agent was installed: from
+        the .deb (the controller's apt repo), it upgrades through apt
+        (_self_update_from_apt); from the bundle (install-debian.sh), it
+        reinstalls from the controller's bundle (_self_update_from_bundle).
 
         The RPM's own %post already runs 'systemctl try-restart' on
         upgrade (see packaging/kite-agent.spec) — the explicit
@@ -1227,7 +1227,12 @@ class Agent:
             if self.dry_run:
                 log.info("[dry-run] would install the controller's agent bundle %s", target_version)
                 return False
-            ok, note = self._self_update_from_bundle(target_version)
+            # A .deb's files belong to dpkg: overwriting them from the bundle
+            # would leave dpkg's record wrong and the next apt upgrade fighting it.
+            if self._installed_deb_version():
+                ok, note = self._self_update_from_apt(target_version)
+            else:
+                ok, note = self._self_update_from_bundle(target_version)
             if not ok:
                 log.error("self-update failed: %s", note)
                 return False
@@ -1259,6 +1264,49 @@ class Agent:
         run_cmd(["systemctl", "try-restart", "kite-agent"], timeout=30)
         return True
 
+    # Where the enrol command and the controller's README put the agent's
+    # apt source. With it, an update refreshes only that one source.
+    APT_SOURCE = "/etc/apt/sources.list.d/kite-agent.list"
+
+    def _installed_deb_version(self):
+        """The kite-agent package's full version (e.g. 1.2.0-1) when dpkg has it installed, else ''."""
+        rc, out = run_cmd(["dpkg-query", "-W", "-f=${Status}\t${Version}", "kite-agent"], timeout=30)
+        status, _, version = out.strip().partition("\t")
+        return version if rc == 0 and status.endswith(" installed") else ""
+
+    def _self_update_from_apt(self, target_version):
+        """
+        Debian/Ubuntu with the .deb installed: apt-get install
+        kite-agent=<target_version>-<rev> from the controller's apt repo.
+        apt checks the repo's signature against the keyring the source names
+        (signed-by), so nothing unsigned is installed. The package's postinst
+        sees it's running inside this service and leaves the restart to
+        self_update(), which does it once apt has finished. Returns (ok, note).
+        """
+        update = ["apt-get", "update", *self._APT_LOCK_OPTS]
+        if os.path.exists(self.APT_SOURCE):
+            # Only the agent's own source: another broken or slow source
+            # on the host shouldn't stop the agent updating.
+            update += ["-o", f"Dir::Etc::sourcelist={self.APT_SOURCE}", "-o", "Dir::Etc::sourceparts=-",
+                       "-o", "APT::Get::List-Cleanup=0"]
+        rc, out = run_cmd(update, timeout=300, env=self._apt_env())
+        if rc != 0:
+            return False, f"apt-get update failed (rc={rc}): {out[-500:]}"
+        rc, out = run_cmd(["apt-cache", "madison", "kite-agent"], timeout=60)
+        # 'kite-agent | 1.2.0-1 | https://<controller>/repo/apt ./ Packages', newest first
+        candidates = [f.split("|")[1].strip() for f in out.splitlines() if f.count("|") >= 2] if rc == 0 else []
+        full = next((v for v in candidates if v.rpartition("-")[0] == target_version), "")
+        if not full:
+            return False, f"the apt repo has no kite-agent {target_version} (it has: {', '.join(candidates) or 'none'})"
+        rc, out = run_cmd(["apt-get", "install", "-y", *self._APT_DPKG_OPTS, f"kite-agent={full}"],
+                          timeout=300, env=self._apt_env())
+        if rc != 0:
+            return False, f"apt-get install kite-agent={full} failed (rc={rc}): {out[-500:]}"
+        installed = self._installed_deb_version()
+        if installed != full:
+            return False, f"apt finished but kite-agent is {installed or 'not installed'}, not {full}"
+        return True, f"installed kite-agent {full} from the controller's apt repo"
+
     # The files the Debian/Ubuntu install (install-debian.sh) puts in place.
     _BUNDLE_FILES = (("agent-linux/agent.py", "agent.py"), ("agent-linux/enroll.py", "enroll.py"))
     _BUNDLE_UNIT = "agent-linux/kite-agent.service"
@@ -1266,8 +1314,8 @@ class Agent:
 
     def _self_update_from_bundle(self, target_version):
         """
-        Debian/Ubuntu: there's no apt repo for the agent, so update from the
-        same bundle install-debian.sh installed from -- the controller's
+        Debian/Ubuntu installed from the bundle (not the .deb): update from
+        the same bundle install-debian.sh installed from -- the controller's
         /download/agent-linux. Checks the download against the checksum the
         controller sends with it and that it really is target_version, then
         replaces agent.py and enroll.py beside this one (keeping the old
@@ -1871,6 +1919,26 @@ class Agent:
         return "done", out[-4000:]
 
     def _patch_apt(self, excludes):
+        """
+        The agent itself is updated only by self-update, to the version
+        Settings asks for -- never as a side effect of patching the host
+        (dnf's --exclude=kite-agent). apt-get upgrade has no exclude, so a
+        .deb-installed agent is held for the run and released afterwards,
+        unless it was already held.
+        """
+        hold_agent = bool(self._installed_deb_version())
+        if hold_agent:
+            rc, out = run_cmd(["apt-mark", "showhold"], dry_run=self.dry_run, timeout=60)
+            hold_agent = rc == 0 and "kite-agent" not in out.split()
+        if hold_agent:
+            run_cmd(["apt-mark", "hold", "kite-agent"], dry_run=self.dry_run, timeout=60)
+        try:
+            return self._patch_apt_held(excludes)
+        finally:
+            if hold_agent:
+                run_cmd(["apt-mark", "unhold", "kite-agent"], dry_run=self.dry_run, timeout=60)
+
+    def _patch_apt_held(self, excludes):
         # Excludes were already applied as holds in stage_excludes — no
         # --exclude-equivalent flag needed here, apt-get upgrade skips held
         # packages on its own.
@@ -1892,7 +1960,8 @@ class Agent:
             assessment = _assess_apt()
             if not assessment["ok"]:
                 return "failed", f"could not determine which updates are security: {assessment['error']}"
-            packages = sorted({u["package"] for u in assessment["updates"] if u["is_security"]})
+            packages = sorted({u["package"] for u in assessment["updates"]
+                               if u["is_security"] and u["package"] != "kite-agent"})
             if not packages:
                 return "done", "\n".join(notes + ["No security updates pending; nothing installed."])
             # --only-upgrade so a named package that isn't installed is not

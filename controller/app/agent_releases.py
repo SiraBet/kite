@@ -11,8 +11,10 @@ Only ever upward: a host already on a newer build is left alone, so a
 stale target can't make agents reinstall or downgrade on every poll.
 
 Three channels: RHEL-family agents upgrade from the dnf repo (REPO_DIR);
-Debian/Ubuntu agents, which have no apt repo, reinstall from the
-controller's agent bundle (DIST_DIR/kite-agent-linux.tar.gz); Windows
+Debian/Ubuntu agents upgrade through the apt repo (REPO_DIR/apt) when
+they were installed from the .deb, and otherwise reinstall from the
+controller's agent bundle (DIST_DIR/kite-agent-linux.tar.gz) -- the agent
+picks which (agent.py's self_update); both hold the same build. Windows
 agents (0.5.0+) replace their exe with DIST_DIR/kite-agent.exe. For
 the last two, "published" is the one version that file holds. Since 0.6.0
 both agents share one version number (tests/test_agent_versions.py keeps
@@ -138,7 +140,9 @@ def latest_for(host: models.Host) -> str:
     """The newest version this host's agent could update itself to."""
     ch = _channel(host)
     if ch == "bundle":
-        return bundle_info().get("version", "")
+        # The bundle and the .deb come from the same build; a controller
+        # with only the apt repo filled still has something to offer.
+        return bundle_info().get("version", "") or (published_debs() or [""])[0]
     if ch == "exe":
         return windows_info().get("version", "")
     versions = published()
@@ -149,7 +153,7 @@ def can_self_update(host: models.Host) -> bool:
     """
     RHEL family: always (the dnf repo may be hosted elsewhere, so an empty
     local repo doesn't mean there's nothing to install). Debian/Ubuntu: when
-    this controller has a bundle. Windows: no.
+    this controller has a bundle or a .deb. Windows: 0.5.0 and later.
     """
     ch = _channel(host)
     if not host.agent_version:
@@ -184,7 +188,8 @@ def fleet_status(db: Session) -> dict:
     versions = published()
     bundle = bundle_info().get("version", "")
     windows = windows_info().get("version", "")
-    latest = max([v for v in (versions[:1] + [bundle]) if v], key=version_key, default="")   # Linux line
+    debs = published_debs()
+    latest = max([v for v in (versions[:1] + [bundle] + debs[:1]) if v], key=version_key, default="")   # Linux line
     hosts = db.query(models.Host).all()
     fleet_target = get_setting(db, "agent_target_version")
     rows = []
@@ -201,6 +206,7 @@ def fleet_status(db: Session) -> dict:
     return {
         "published": versions,
         "bundle": bundle,
+        "debs": debs,
         "windows": windows,
         "latest": latest,
         "fleet_target": fleet_target,

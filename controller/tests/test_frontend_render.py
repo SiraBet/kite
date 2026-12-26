@@ -51,7 +51,7 @@ var document = {
   addEventListener: function(){}, removeEventListener: function(){},
   body: __el('body'),
 };
-var location = { hash: '', host: 'kite.example.com', protocol: 'https:', reload: function(){} };
+var location = { hash: '', host: 'kite.example.com', hostname: 'kite.example.com', protocol: 'https:', reload: function(){} };
 var window = { location: location, addEventListener: function(){}, scrollTo: function(){} };
 var navigator = { clipboard: { writeText: function(){ return Promise.resolve() } } };
 function setInterval(){ return 1 } function clearInterval(){}
@@ -816,6 +816,41 @@ def test_debian_enrollment_actually_enrols(js):
     assert "install-debian.sh" in cmd
     assert "enroll.py" in cmd and "tok-123" in cmd
     assert "systemctl enable --now kite-agent" in cmd
+
+
+APT_REPO = {"platform": "debian", "label": "Debian / Ubuntu (apt repo)", "filename": "kite-agent_1.2.0-1_all.deb",
+            "available": True, "url": "/repo/apt", "signed": True}
+CA = {"available": True, "sha256": "c" * 64}
+
+
+def _debian_cmd(js, downloads, ca):
+    return _eval_with(js, "enrollCommand('debian', state.addMachine.result)",
+                      dict(_drawer_state("debian", downloads), controllerCa=ca))
+
+
+def test_debian_enrols_from_the_signed_apt_repo_when_it_can_check_the_controller(js):
+    """
+    With a signed apt repo and a CA to pin, the host installs the .deb: the
+    CA is checked by fingerprint before anything else, apt is pointed at it,
+    the source names the repo's key, and enrolment runs from the package's
+    postinst with the token. No certificate check is turned off.
+    """
+    cmd = _debian_cmd(js, [APT_REPO], CA)
+    assert cmd.index("c" * 64) < cmd.index("/repo/apt/kite-agent.gpg")
+    assert "Acquire::https::kite.example.com::CaInfo" in cmd
+    assert "deb [signed-by=/usr/share/keyrings/kite-agent.gpg] https://kite.example.com/repo/apt ./" in cmd
+    assert "/etc/apt/sources.list.d/kite-agent.list" in cmd                      # the file self-update refreshes
+    assert "KITE_TOKEN=tok-123" in cmd and "apt-get install -y kite-agent" in cmd
+    assert "-k " not in cmd.replace("curl -fsSk", "") and "insecure" not in cmd.lower()
+    assert "install-debian.sh" not in cmd
+
+
+def test_debian_keeps_the_bundle_without_a_signed_repo_or_a_ca(js):
+    unsigned = dict(APT_REPO, signed=False)
+    empty = dict(APT_REPO, available=False, filename="")
+    for downloads, ca in (([unsigned], CA), ([empty], CA), ([APT_REPO], {"available": False}), (None, CA)):
+        cmd = _debian_cmd(js, downloads, ca)
+        assert "install-debian.sh" in cmd and "apt-get install -y kite-agent" not in cmd, (downloads, ca)
 
 
 def test_windows_enrollment_falls_back_to_a_command(js):

@@ -32,7 +32,8 @@ def agent_update_status(db: Session = Depends(get_db), user: models.User = Depen
 @router.post("")
 def set_agent_update(payload: AgentUpdateSet, db: Session = Depends(get_db),
                      user: models.User = Depends(require_role("admin"))):
-    known = set(agent_releases.published()) | {agent_releases.bundle_info().get("version"),
+    known = set(agent_releases.published()) | set(agent_releases.published_debs()) | {
+                                              agent_releases.bundle_info().get("version"),
                                               agent_releases.windows_info().get("version"), agent_releases.LATEST}
     if payload.version not in known - {None, ""}:
         raise HTTPException(400, f"Agent {payload.version} isn't published in this controller's repo")

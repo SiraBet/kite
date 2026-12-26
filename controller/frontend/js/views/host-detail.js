@@ -596,7 +596,29 @@ function enrollCommand(platform, r){
     ].join('\n');
   }
   if(platform === 'debian'){
-    // Fetches the agent bundle from THIS controller rather than cloning
+    // The signed apt repo (app/apt_repo.py), when this controller has one
+    // and the host can check the controller is who it says it is: the CA
+    // pinned by fingerprint, over https. apt then checks every index
+    // against the repo's key and every package against the index, and the
+    // agent updates itself through apt from then on.
+    const aptRepo = (Array.isArray(state.agentDownloads) ? state.agentDownloads : [])
+      .find(d => d.platform === 'debian' && d.url === '/repo/apt');
+    if(fp && aptRepo && aptRepo.available && aptRepo.signed && window.location.protocol === 'https:'){
+      const keyring = '/usr/share/keyrings/kite-agent.gpg';
+      const host = window.location.hostname;
+      return [
+        ...caCheckSteps(base, fp),
+        // 700, as the package ships it: the agent's config and secret live here.
+        `sudo install -d -m 700 /etc/kite && sudo install -m 644 ${CA_TMP} ${CA_PATH}`,
+        `echo 'Acquire::https::${host}::CaInfo "${CA_PATH}";' | sudo tee /etc/apt/apt.conf.d/90kite-agent >/dev/null`,
+        `curl -fsS --cacert ${CA_PATH} ${base}/repo/apt/kite-agent.gpg -o /tmp/kite-agent.gpg`,
+        `sudo install -D -m 644 /tmp/kite-agent.gpg ${keyring}`,
+        `echo 'deb [signed-by=${keyring}] ${base}/repo/apt ./' | sudo tee /etc/apt/sources.list.d/kite-agent.list >/dev/null`,
+        `sudo apt-get update`,
+        `sudo KITE_CONTROLLER=${base} KITE_TOKEN=${r.token} KITE_CA_CERT=${CA_PATH} apt-get install -y kite-agent`,
+      ].join(' && \\\n');
+    }
+    // Otherwise the agent bundle from THIS controller, rather than cloning
     // the repository — no GitHub, and it works while the repo is private.
     // install-debian.sh lays the files down; enrol is a second step.
     if(fp){

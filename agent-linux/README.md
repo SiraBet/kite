@@ -157,11 +157,16 @@ sudo KITE_CONTROLLER=https://<controller> KITE_TOKEN=<token> \
 `sudo apt-get remove kite-agent` stops and disables the agent and leaves
 `/etc/kite` and `/var/lib/kite` in place.
 
-The controller can serve the .deb from a signed apt repository (see
-"The agent's apt repo" in the controller README). Agents don't update
-themselves through it yet: a host installed from the .deb updates itself
-the way an `install-debian.sh` host does, from the controller's agent
-bundle. A host moving from `install-debian.sh`
+The controller serves the .deb from a signed apt repository (see
+"The agent's apt repo" in the controller README), and the console's
+enrol command installs from it when it can pin the controller's CA. An
+agent installed from the .deb updates itself through apt: it refreshes
+`/etc/apt/sources.list.d/kite-agent.list` (every source, if that file
+isn't there), installs exactly the version the controller asks for, and
+restarts once dpkg reports it. A patch run holds `kite-agent` while it
+upgrades the host, so the agent only ever moves by self-update, as on
+dnf. A host installed with `install-debian.sh` keeps updating from the
+controller's bundle. A host moving from `install-debian.sh`
 to the package keeps its unit in `/etc/systemd/system`, which takes
 precedence over the package's; delete that copy and run
 `systemctl daemon-reload` after installing.
@@ -388,9 +393,10 @@ Stop.
 
 ## Known gaps (Debian/Ubuntu support specifically)
 
-- **The apt repo isn't used by default yet.** The controller serves and
-  signs one for the `.deb` (`/repo/apt`), and releases fill it, but the
-  console's enrol command installs from the agent bundle, and agents
-  update themselves from that bundle rather than through apt.
+- **Without a CA to pin, enrolment still uses the bundle.** The
+  console's command installs the `.deb` from the apt repo only when the
+  controller publishes a CA (the default self-signed setup) and is
+  reached over https; otherwise it installs the bundle with certificate
+  checks off, as before.
 - **macOS isn't covered at all** — a known gap, not silently ignored;
   see `controller/ROADMAP.md`.

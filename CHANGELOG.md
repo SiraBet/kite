@@ -19,6 +19,11 @@ agents share one version number and are released together.
   key as the dnf repo (`python -m app.apt_repo` after adding a package
   by hand). Release tarballs, the Docker image and the source installer
   put the `.deb` there, and each release also attaches it on its own.
+- **Add machine** for Debian and Ubuntu installs the agent from that
+  signed apt repo whenever the controller has a CA to pin, checking it
+  by fingerprint first, and an agent installed from the `.deb` updates
+  itself through apt. Patch runs hold the agent's package, so it only
+  moves when an update to it is asked for, as on dnf.
 - **Database:** one additive migration (`0028_schedule_week_of_month`),
   applied automatically on start.
 
