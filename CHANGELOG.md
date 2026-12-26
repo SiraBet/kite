@@ -11,6 +11,9 @@ agents share one version number and are released together.
 - Schedules can fire **once a month** on one weekday: the 1st to 4th or
   the last, so a real Patch Tuesday (the 2nd Tuesday) no longer needs a
   weekly schedule. Existing schedules stay weekly.
+- The Linux agent can be built as a **`.deb` for Debian and Ubuntu**
+  (`agent-linux/packaging/build-deb.sh`). It installs the same files as
+  the RPM, can enrol during the install, and apt upgrades and removes it.
 - **Database:** one additive migration (`0028_schedule_week_of_month`),
   applied automatically on start.
 

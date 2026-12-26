@@ -118,9 +118,51 @@ cd kite-agent
 Installs `python3` + `python3-requests` (from the distro repo, not `pip` —
 newer Debian/Ubuntu's PEP 668 "externally managed environment" refuses a
 plain `pip3 install` outside a venv, so there's no reason to fight that
-for one widely-packaged dependency) and the same systemd unit. No `.deb`
-package or apt repo yet — that's the Debian-family equivalent of the RPM
-path above, not built yet (see "Known gaps").
+for one widely-packaged dependency) and the same systemd unit. For a
+package that `apt` tracks, upgrades and removes, build the `.deb` below.
+
+## Install via .deb (Debian/Ubuntu)
+
+**Build the package** (on any host with `dpkg-deb`: every Debian or
+Ubuntu host, or Rocky with `dnf install dpkg` from EPEL):
+
+```bash
+bash packaging/build-deb.sh
+# -> packaging/out/kite-agent_<version>-1_all.deb  (OUT=dir to put it elsewhere)
+```
+
+One package for every Debian and Ubuntu release. It puts the same files
+in the same places as the RPM, takes its version from `agent.py`, and
+depends on `python3` and `python3-requests` from the distribution.
+
+**Install** (copy the .deb to a host first):
+
+```bash
+sudo apt-get install -y ./kite-agent_*_all.deb
+```
+
+Like the RPM, it can enrol during the install: pass `KITE_CONTROLLER`
+with `KITE_TOKEN`, or with `KITE_SECRET` (and optionally `KITE_HOSTNAME`,
+`KITE_TEAM`, `KITE_ROLE`), plus `KITE_CA_FINGERPRINT` for the default
+self-signed certificate. A failed enrolment doesn't fail the install;
+it prints the manual steps instead.
+
+```bash
+sudo KITE_CONTROLLER=https://<controller> KITE_TOKEN=<token> \
+  KITE_CA_FINGERPRINT=<sha256> apt-get install -y ./kite-agent_*_all.deb
+```
+
+**Upgrading**: install the newer .deb the same way. The enrolment in
+`/etc/kite` is kept, and a running agent is restarted. **Removing**:
+`sudo apt-get remove kite-agent` stops and disables the agent and leaves
+`/etc/kite` and `/var/lib/kite` in place.
+
+The controller doesn't serve an apt repository yet, so a host installed
+from the .deb updates itself the way an `install-debian.sh` host does,
+from the controller's agent bundle. A host moving from `install-debian.sh`
+to the package keeps its unit in `/etc/systemd/system`, which takes
+precedence over the package's; delete that copy and run
+`systemctl daemon-reload` after installing.
 
 ## Enroll
 
@@ -344,10 +386,10 @@ Stop.
 
 ## Known gaps (Debian/Ubuntu support specifically)
 
-- **No `.deb` package or apt repo yet** — `install-debian.sh` is the
-  Debian-family equivalent of `install.sh`, not of the RPM path. A real
-  `.deb` + hosted apt repo (mirroring `packaging/build.sh` and the
-  controller's automatic RPM repo signing) is real follow-up work, not
-  done here.
+- **No apt repository yet.** A `.deb` can be built
+  (`packaging/build-deb.sh`), but the controller doesn't serve or sign an
+  apt repository the way it does the dnf one, so the .deb is copied to
+  hosts by hand, and Debian-family agents update themselves from the
+  controller's agent bundle rather than through apt.
 - **macOS isn't covered at all** — a known gap, not silently ignored;
   see `controller/ROADMAP.md`.
