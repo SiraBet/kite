@@ -101,6 +101,28 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: pytest -v
 
+  # The release build (release.yml) runs on Rocky 9 and gets dpkg-deb from
+  # EPEL. Build the .deb the same way here, so a change that breaks it there
+  # shows on the pull request and not on release day.
+  deb-on-rocky:
+    runs-on: ubuntu-24.04
+    container: rockylinux:9
+    steps:
+      - name: Install dpkg from EPEL
+        run: |
+          set -eux
+          dnf install -y 'dnf-command(config-manager)'
+          dnf config-manager --set-enabled crb
+          dnf install -y epel-release
+          dnf install -y dpkg findutils
+      - uses: actions/checkout@v4
+      - name: Build and inspect the .deb
+        run: |
+          set -eux
+          OUT=out bash agent-linux/packaging/build-deb.sh
+          dpkg-deb --info out/kite-agent_*_all.deb
+          dpkg-deb --contents out/kite-agent_*_all.deb | grep ' ./opt/kite-agent/agent.py$'
+
   agent-windows:
     runs-on: ubuntu-latest
     defaults:
@@ -149,15 +171,18 @@ jobs:
           docker run --rm kite-controller sh -c '
             ls -l /app/agents/dist/kite-agent.exe /app/agents/dist/kite-agent-setup.exe \
                   /app/agents/dist/kite-agent.exe.version /app/agents/dist/kite-agent-linux.tar.gz \
-                  /app/agents/repo/repodata/repomd.xml /app/agents/repo/*.noarch.rpm'
+                  /app/agents/repo/repodata/repomd.xml /app/agents/repo/*.noarch.rpm \
+                  /app/agents/repo/apt/kite-agent_*_all.deb'
       - name: started, it serves them
         run: |
           docker run -d --name controller -p 8000:8000 kite-controller
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8000/health && break; sleep 2; done
           docker logs controller 2>&1 | grep agent_seeded
           docker logs controller 2>&1 | grep agent_repo_signed
+          docker logs controller 2>&1 | grep agent_apt_repo_signed
           for path in /download/agent-linux /download/agent/windows /repo/repodata/repomd.xml \
-                      /repo/repodata/repomd.xml.asc /repo/RPM-GPG-KEY-kite; do
+                      /repo/repodata/repomd.xml.asc /repo/RPM-GPG-KEY-kite \
+                      /repo/apt/InRelease /repo/apt/Release.gpg /repo/apt/Packages /repo/apt/kite-agent.gpg; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000$path")
             echo "$path $code"; test "$code" = 200
           done

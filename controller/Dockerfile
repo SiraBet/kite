@@ -23,9 +23,14 @@ RUN OUT=/out/repo bash /src/agent-linux/packaging/build.sh \
     && createrepo_c /out/repo >/dev/null \
     && bash /src/agent-linux/packaging/bundle.sh /out/dist
 
+# The .deb for Debian/Ubuntu hosts, built where dpkg-deb is native.
+FROM debian:bookworm-slim AS deb-agent
+COPY --from=repo agent-linux/ /src/agent-linux/
+RUN OUT=/out/repo/apt bash /src/agent-linux/packaging/build-deb.sh
+
 FROM python:3.9-slim
 
-# The controller signs its agent repo on start (app/repo_signing.py).
+# The controller signs its agent repos on start (app/repo_signing.py, app/apt_repo.py).
 RUN apt-get update && apt-get install -y --no-install-recommends gnupg rpm createrepo-c \
     && rm -rf /var/lib/apt/lists/*
 
@@ -58,6 +63,7 @@ ENV KITE_DIST_DIR=/app/data/dist
 # app/agent_releases.py seed_agents).
 COPY --from=windows-agent /out/dist/ /app/agents/dist/
 COPY --from=linux-agent /out/ /app/agents/
+COPY --from=deb-agent /out/ /app/agents/
 ENV KITE_AGENT_SEED_DIR=/app/agents
 
 # Runs unprivileged — the container needs no root capability at all

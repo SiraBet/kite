@@ -2,8 +2,8 @@ name: release
 
 # Cut a release by pushing a version tag:  git tag v0.2.0 && git push origin v0.2.0
 # Produces a self-contained kite-controller-<ver>.tar.gz (controller +
-# prebuilt Windows agent + Linux RPM repo) plus the raw agent assets and
-# checksums, so a user's install needs no build step. The RPM repo is
+# prebuilt Windows agent + Linux RPM repo + Debian package) plus the raw
+# agent assets and checksums, so a user's install needs no build step. The RPM repo is
 # signed by each controller with its own key on first start.
 on:
   push:
@@ -40,6 +40,7 @@ jobs:
           dnf config-manager --set-enabled crb
           dnf install -y epel-release
           dnf install -y rpm-build createrepo_c tar gzip git findutils which   # curl: the image's curl-minimal already provides it
+          dnf install -y dpkg   # EPEL: dpkg-deb, for the Debian/Ubuntu agent package
       - name: Install Go
         env:
           GO_VERSION: "1.23.4"
@@ -88,6 +89,7 @@ jobs:
             release-dist/*.tar.gz
             release-dist/*.exe
             release-dist/*.rpm
+            release-dist/*.deb
             release-dist/*.sha256
           generate_release_notes: true
           fail_on_unmatched_files: true
