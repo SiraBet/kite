@@ -75,7 +75,11 @@ DEFAULTS = {
     "ldap_bind_dn": "",          # service account for the search bind; blank = search anonymously
     "ldap_user_base_dn": "",     # e.g. "ou=people,dc=example,dc=com"
     "ldap_user_filter": "(uid={username})",  # '{username}' is filter-escaped before substitution -- see app/ldap_auth.py
-    "ldap_default_role": "operator",  # role assigned the first time a given LDAP user logs in
+    "ldap_default_role": "operator",  # role assigned the first time a given LDAP user logs in, with no ldap_group_roles
+    # One "role: group DN" per line. When set, every LDAP sign-in takes its
+    # role from the user's groups, and a user in none of them is refused.
+    "ldap_group_roles": "",
+    "ldap_group_attribute": "memberOf",  # the attribute on a user's entry that lists their groups
     # Transport checks, on unless set to "false" (app/ldap_auth.py's
     # _transport): the directory's certificate must be valid for its
     # name, and an ldap:// address is upgraded with StartTLS.

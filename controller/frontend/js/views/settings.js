@@ -212,7 +212,7 @@ function renderSettings(){
     <div class="view-header"><h1 class="view-title" style="font-size:16px">SSO / LDAP</h1></div>
     <div class="card" style="margin-bottom:20px">
       <p class="card-help">
-        "Search + bind" against an LDAP or Active Directory server. A user who successfully binds and doesn't already have a local kite account is provisioned automatically on first login, at the default role below — an admin adjusts their role afterward from the Users list. Accounts created directly in kite (like the bootstrap admin) always use their local password regardless of this setting, so LDAP being down can't lock out local admin access.
+        "Search + bind" against an LDAP or Active Directory server. A user who successfully binds and doesn't already have a local kite account is provisioned automatically on first login. With no group mapping below, that's at the default role, and an admin adjusts it afterward from the Users list. With a group mapping, every sign-in takes the role from the user's groups, and someone in none of them can't sign in. Accounts created directly in kite (like the bootstrap admin) always use their local password regardless of this setting, so LDAP being down can't lock out local admin access.
       </p>
       <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-secondary);margin-bottom:14px">
         <input type="checkbox" id="ldap-enabled" ${s.ldap_enabled==='true'?'checked':''}> Enabled
@@ -232,7 +232,12 @@ function renderSettings(){
           ${USER_ROLES.map(r=>`<option value="${r.id}" ${(s.ldap_default_role||'operator')===r.id?'selected':''}>${r.label}</option>`).join('')}
         </select>
       </div>
-      <p style="font-size:11px;color:var(--text-muted);margin:-4px 0 12px">'{username}' in the filter is escaped before use — safe against directory-side filter injection. Group-to-role mapping isn't built yet; every LDAP login provisions at the default role above.</p>
+      <p style="font-size:11px;color:var(--text-muted);margin:-4px 0 12px">'{username}' in the filter is escaped before use — safe against directory-side filter injection. The role here is used only when there's no group mapping.</p>
+      <label for="ldap-group-roles" style="display:block;font-size:12px;color:var(--text-secondary);margin-bottom:4px">Group mapping: one <span class="mono">role: group DN</span> per line, highest role wins</label>
+      <textarea id="ldap-group-roles" rows="3" spellcheck="false" class="mono" style="width:100%;box-sizing:border-box;background:var(--surface-0);border:1px solid var(--border);color:var(--text-primary);padding:9px 11px;border-radius:var(--radius);font-size:12px;margin-bottom:8px" placeholder="admin: cn=kite-admins,ou=groups,dc=example,dc=com&#10;operator: cn=kite-operators,ou=groups,dc=example,dc=com">${esc(s.ldap_group_roles||'')}</textarea>
+      <div class="field-row" style="margin-bottom:12px">
+        <input id="ldap-group-attribute" placeholder="memberOf" value="${esc(s.ldap_group_attribute||'memberOf')}" title="The attribute on a user's entry that lists their groups" class="grow">
+      </div>
       <button class="primary" onclick="saveLdapSettings()">Save</button>
       <div id="ldap-settings-error"></div>
     </div>
@@ -249,7 +254,8 @@ function renderSettings(){
           <div class="secondary">${esc(u.display_name||'—')}</div>
           <div>
             <select style="background:var(--surface-0);border:1px solid var(--border);color:var(--text-primary);padding:4px 8px;border-radius:var(--radius);font-size:12px;text-transform:capitalize" onchange="updateUserRole(${u.id}, this.value)"
-              ${u.username === state.user.username ? 'disabled title="Another admin changes your role"' : ''}>
+              ${u.username === state.user.username ? 'disabled title="Another admin changes your role"'
+                : (u.auth_source==='ldap' && (s.ldap_group_roles||'').trim()) ? 'disabled title="Set by this user\'s LDAP groups"' : ''}>
               ${USER_ROLES.map(r=>`<option value="${r.id}" ${u.role===r.id?'selected':''}>${r.label}</option>`).join('')}
             </select>
           </div>
@@ -772,6 +778,8 @@ async function saveLdapSettings(){
   const bindPassword = document.getElementById('ldap-bind-password').value;
   const userFilter = document.getElementById('ldap-user-filter').value.trim();
   const defaultRole = document.getElementById('ldap-default-role').value;
+  const groupRoles = document.getElementById('ldap-group-roles').value.trim();
+  const groupAttribute = document.getElementById('ldap-group-attribute').value.trim();
   const errEl = document.getElementById('ldap-settings-error');
   errEl.innerHTML = '';
   try{
@@ -781,6 +789,9 @@ async function saveLdapSettings(){
     await api.updateSetting('ldap_bind_dn', bindDn);
     await api.updateSetting('ldap_user_filter', userFilter || '(uid={username})');
     await api.updateSetting('ldap_default_role', defaultRole);
+    // The attribute first, so a mapping never applies with a stale one.
+    await api.updateSetting('ldap_group_attribute', groupAttribute || 'memberOf');
+    await api.updateSetting('ldap_group_roles', groupRoles);
     if(bindPassword) await api.setSecretSetting('ldap_bind_password', bindPassword);
     await loadSettings();
     toast('LDAP settings saved.', 'success');

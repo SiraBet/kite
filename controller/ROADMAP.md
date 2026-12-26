@@ -127,8 +127,10 @@ Stated plainly rather than left to be discovered.
 - **No macOS agent.**
 - **Checklist items cannot be reordered.** Order is insertion order;
   delete and re-add to change it.
-- **LDAP has no group-to-role mapping.** Every LDAP user is provisioned
-  at one configured default role, adjustable per user afterwards.
+- **LDAP group mapping reads direct membership only.** Roles come from
+  the groups listed on the user's entry (`memberOf`), so nested groups
+  and directories without a memberOf attribute need the groups listed
+  directly, or no mapping.
 - **Only compose containers can be updated.** Standalone containers
   cannot be recreated safely — their creation flags are recorded
   nowhere — and orchestrated ones belong to Kubernetes, Swarm or Nomad.
@@ -239,7 +241,6 @@ each needs leader election or a shared lock first.
 
 - A browser pass over the console, and screenshots in the README.
 - Checklist reordering.
-- LDAP group-to-role mapping.
 - A macOS agent.
 
 ---

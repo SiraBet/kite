@@ -1,9 +1,10 @@
+import re
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session as DbSession
 
-from .. import crypto, friendly_errors, models, schemas, audit, proxmox, proxmox_connections, proxmox_inventory, vulnerabilities
+from .. import crypto, friendly_errors, ldap_auth, models, schemas, audit, proxmox, proxmox_connections, proxmox_inventory, vulnerabilities
 from ..config import settings as app_settings
 from ..db import get_db
 from ..auth import get_current_user, require_role, ROLE_RANK
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/settings", tags=["settings"])
 # snapshot policy and so on) without them.
 ADMIN_ONLY_KEYS = {
     "ldap_server_uri", "ldap_bind_dn", "ldap_user_base_dn", "ldap_user_filter", "ldap_ca_cert_file",
+    "ldap_group_roles", "ldap_group_attribute",
     "notify_smtp_host", "notify_smtp_port", "notify_smtp_username", "notify_smtp_from", "notify_smtp_to",
     "rollback_proxmox_host", "rollback_proxmox_node", "rollback_proxmox_token_id",
 }
@@ -279,6 +281,13 @@ def update_setting(key: str, payload: schemas.SettingUpdate, db: DbSession = Dep
         raise HTTPException(400, f"{key} must be 'true' or 'false'")
     if key == "ldap_default_role" and payload.value not in ROLE_RANK:
         raise HTTPException(400, f"ldap_default_role must be one of {list(ROLE_RANK)}")
+    if key == "ldap_group_roles":
+        try:
+            ldap_auth.parse_group_roles(payload.value)
+        except ValueError as e:
+            raise HTTPException(400, f"ldap_group_roles {e}") from None
+    if key == "ldap_group_attribute" and not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", payload.value):
+        raise HTTPException(400, "ldap_group_attribute must be an attribute name, such as memberOf")
     row = set_setting(db, key, payload.value)
     audit.log(db, actor=user.username, role=user.role, action="setting_changed", detail=f"{key} = {payload.value}")
     if key == "vuln_feed_enabled":

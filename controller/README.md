@@ -1369,14 +1369,38 @@ refuse outright for these accounts (there's no local password to
 change). Usernames are matched without regard to case, as the
 directory matches them: `Alice` and `alice` sign in to the same account, and
 an LDAP account is stored in lower case, so a role set on it holds however
-the name is typed. Group-to-role mapping isn't built — every LDAP login
-provisions at one configured default role; a real mapping is a
-reasonable follow-up, not implemented here. Not tested against a real
-directory server in this environment (none available) — the search+bind
-logic is covered by `tests/test_ldap_auth.py` with a mocked
-`ldap3.Connection`, and the fail-closed behavior against an unreachable
-server (a 401 after the connection timeout, not a hang or a 500) was
-verified live against a real non-routable address.
+the name is typed. Not tested against a real directory server in this
+environment (none available) — the search+bind logic is covered by
+`tests/test_ldap_auth.py` with a mocked `ldap3.Connection`, group
+reading was also checked against ldap3's own mock directory, and the
+fail-closed behavior against an unreachable server (a 401 after the
+connection timeout, not a hang or a 500) was verified live against a
+real non-routable address.
+
+**Roles from LDAP groups.** By default every LDAP user starts at one
+default role and an admin adjusts it. Set a group mapping instead
+(Settings → SSO / LDAP, or `ldap_group_roles`), one `role: group DN` per
+line:
+
+```
+admin: cn=kite-admins,ou=groups,dc=example,dc=com
+operator: cn=kite-operators,ou=groups,dc=example,dc=com
+```
+
+Then the directory decides, at every sign-in: kite reads the groups on
+the user's entry (`ldap_group_attribute`, `memberOf` by default, which
+Active Directory and OpenLDAP's memberof overlay keep; direct membership
+only), gives the highest role any of them maps to, and refuses anyone in
+none of them with the same answer as a wrong password, logging
+`login_refused` for the admin. Someone who leaves the group loses that
+role at their next sign-in, logged as `user_role_synced`, without an
+admin having to remember. DNs match without regard to case or spaces
+around `,` and `=`. An admin can't change these accounts' roles by hand
+while the mapping is set, since the next sign-in would undo it, and a
+mapping that doesn't parse is refused when saved (and, if one somehow
+is stored, refuses every LDAP sign-in rather than guess). A session
+already open keeps its role until it expires (12 hours) or the user
+signs in again.
 
 ## Fleet dashboard: last-seen and offline detection
 
