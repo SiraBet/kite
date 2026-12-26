@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session as DbSession
 from . import models
 from .db import get_db
 from .security import generate_session_token, hash_secret
+from .settings_store import get_setting
 
 SESSION_COOKIE_NAME = "kite_session"
 SESSION_TTL_HOURS = 12
@@ -37,6 +38,15 @@ _VIEWER_WRITABLE_PATHS = ("/auth/change-password", "/tokens")
 # reviewing the token list, not an access log -- so it is written at most
 # this often, rather than turning every read into a database write.
 TOKEN_LAST_USED_RESOLUTION = timedelta(minutes=1)
+# Likewise for a session's last_seen_at: precise enough for an idle limit
+# counted in minutes, without a write on every request.
+SESSION_SEEN_RESOLUTION = timedelta(minutes=1)
+
+
+def session_idle_limit(db: DbSession):
+    """session_idle_minutes as a timedelta, or None when it's off (0 or unreadable)."""
+    value = get_setting(db, "session_idle_minutes")
+    return timedelta(minutes=int(value)) if value.isdigit() and int(value) > 0 else None
 
 
 def find_user(db: DbSession, username: str):
@@ -99,7 +109,14 @@ def purge_expired_sessions(db: DbSession) -> int:
     used again stays in the table forever. Called from the background
     monitor pass; returns how many rows were removed.
     """
-    removed = db.query(models.Session).filter(models.Session.expires_at < datetime.utcnow()).delete()
+    now = datetime.utcnow()
+    removed = db.query(models.Session).filter(models.Session.expires_at < now).delete()
+    idle = session_idle_limit(db)
+    if idle:
+        cutoff = now - idle
+        removed += db.query(models.Session).filter(
+            func.coalesce(models.Session.last_seen_at, models.Session.created_at) < cutoff
+        ).delete(synchronize_session=False)
     db.commit()
     return removed
 
@@ -162,10 +179,20 @@ def _session_user(request: Request, db: DbSession) -> models.User:
     sess = db.query(models.Session).filter(models.Session.token == hash_secret(token)).first()
     if not sess:
         raise HTTPException(401, "Invalid session")
-    if sess.expires_at < datetime.utcnow():
+    now = datetime.utcnow()
+    if sess.expires_at < now:
         db.delete(sess)
         db.commit()
         raise HTTPException(401, "Session expired")
+    last_seen = sess.last_seen_at or sess.created_at or now
+    idle = session_idle_limit(db)
+    if idle and now - last_seen > idle:
+        db.delete(sess)
+        db.commit()
+        raise HTTPException(401, "Signed out after being idle")
+    if not sess.last_seen_at or now - sess.last_seen_at > SESSION_SEEN_RESOLUTION:
+        sess.last_seen_at = now
+        db.commit()
     return sess.user
 
 

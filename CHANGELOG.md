@@ -34,8 +34,12 @@ agents share one version number and are released together.
   sign-in takes its role from the user's groups, someone in none of them
   can't sign in, and leaving a group lowers the role at the next sign-in.
   Without a mapping nothing changes.
-- **Database:** one additive migration (`0028_schedule_week_of_month`),
-  applied automatically on start.
+- **Idle sign-ins end.** A console sign-in unused for an hour now signs
+  out, even inside its 12 hours, and the sign-in page says why. Change it
+  under Settings → Users (`session_idle_minutes`, 0 = off). The fleet
+  page's refresh counts as use; API tokens aren't affected.
+- **Database:** two additive migrations (`0028_schedule_week_of_month`,
+  `0029_session_last_seen`), applied automatically on start.
 
 ## 1.1.0 — 2026-11-12
 

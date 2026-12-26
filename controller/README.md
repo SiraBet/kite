@@ -12,7 +12,12 @@ machines** — agents (`agent-linux/` for RHEL- and Debian-family hosts,
   `preflight` stage until a matching agent is actually polling that host.
 - **Auth is session-based with server-enforced roles** (Operator / Lead /
   Admin) — see `app/auth.py` and `app/routers/auth_router.py`. The roles
-  are enforced server-side, not just hidden in the UI.
+  are enforced server-side, not just hidden in the UI. A console
+  sign-in lasts at most 12 hours, and ends sooner if it goes unused for
+  `session_idle_minutes` (60 by default, Settings → Users, 0 = off), so a
+  browser left signed in on a shared or lost machine stops working. The
+  fleet page's own refresh counts as use, so a wall display on it stays
+  signed in. API tokens have their own expiry and aren't affected.
 - **Change control is opt-in.** Checklists always apply. Approval tickets
   and maintenance-window enforcement are built and supported but off by
   default (`require_ticket`, Settings → Policy) — see `app/settings_store.py`.
@@ -1399,7 +1404,8 @@ around `,` and `=`. An admin can't change these accounts' roles by hand
 while the mapping is set, since the next sign-in would undo it, and a
 mapping that doesn't parse is refused when saved (and, if one somehow
 is stored, refuses every LDAP sign-in rather than guess). A session
-already open keeps its role until it expires (12 hours) or the user
+already open keeps its role until it ends (after 12 hours, or sooner
+when idle) or the user
 signs in again.
 
 ## Fleet dashboard: last-seen and offline detection
