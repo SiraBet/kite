@@ -121,10 +121,14 @@ function renderSettings(){
     ${T('policy') ? `
       ${state.checklistItems===null ? '<div class="banner neutral">Loading…</div>' : `
       <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px">
-        ${state.checklistItems.map(i=>`
+        ${state.checklistItems.map((i, n, all)=>`
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 10px;background:var(--surface-0);border-radius:var(--radius)">
             <span style="font-size:13px">${esc(i.text)}</span>
-            <button class="danger-ghost" title="Remove" ${state.checklistItems.length<=1?'disabled':''} onclick="removeChecklistItem(${i.id})">✕</button>
+            <span style="display:flex;gap:4px;flex-shrink:0">
+              <button class="quiet" title="Move up" aria-label="Move up" ${n===0?'disabled':''} onclick="moveChecklistItem(${i.id},-1)">↑</button>
+              <button class="quiet" title="Move down" aria-label="Move down" ${n===all.length-1?'disabled':''} onclick="moveChecklistItem(${i.id},1)">↓</button>
+              <button class="danger-ghost" title="Remove" ${all.length<=1?'disabled':''} onclick="removeChecklistItem(${i.id})">✕</button>
+            </span>
           </div>`).join('') || '<div class="banner neutral" style="margin:0">No checklist items yet.</div>'}
       </div>`}
       <div class="field-row">
@@ -417,6 +421,16 @@ async function addChecklistItemHandler(){
     input.value = '';
     toast('Checklist item added.', 'success');
   }catch(e){ errEl.innerHTML = errorBanner(e.message); }
+}
+// Swap one item with its neighbour and save the whole order, so the
+// server can tell when the list changed underneath this page.
+async function moveChecklistItem(id, step){
+  const ids = (state.checklistItems||[]).map(i=>i.id);
+  const at = ids.indexOf(id), to = at + step;
+  if(at < 0 || to < 0 || to >= ids.length) return;
+  [ids[at], ids[to]] = [ids[to], ids[at]];
+  try{ state.checklistItems = await api.reorderChecklistItems(ids); render(); }
+  catch(e){ toast(e.message, 'danger'); await loadChecklistItems(); }
 }
 async function removeChecklistItem(id){
   try{ await api.deleteChecklistItem(id); await loadChecklistItems(); toast('Checklist item removed.', 'success'); }

@@ -46,9 +46,12 @@ agents share one version number and are released together.
   latest 200 events; *Download the whole log* (or `GET /audit/export`,
   with optional `days` and `tone`) returns every event kept, oldest
   first, as CSV. Each export is itself logged.
-- **Database:** three additive migrations (`0028_schedule_week_of_month`,
-  `0029_session_last_seen`, `0030_session_client`), applied automatically
-  on start.
+- **Reorder the run checklist.** Settings → Policy has move up and down
+  buttons on each checklist item (or `PUT /checklist-items/order`), and
+  runs and schedules show the items in that order. Each reorder is logged.
+- **Database:** four additive migrations (`0028_schedule_week_of_month`,
+  `0029_session_last_seen`, `0030_session_client`,
+  `0031_checklist_position`), applied automatically on start.
 
 ### Security
 

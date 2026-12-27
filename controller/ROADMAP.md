@@ -125,8 +125,6 @@ Stated plainly rather than left to be discovered.
   per schedule, so a local-time window moves by an hour across daylight
   saving changes.
 - **No macOS agent.**
-- **Checklist items cannot be reordered.** Order is insertion order;
-  delete and re-add to change it.
 - **LDAP group mapping reads direct membership only.** Roles come from
   the groups listed on the user's entry (`memberOf`), so nested groups
   and directories without a memberOf attribute need the groups listed
@@ -240,7 +238,6 @@ each needs leader election or a shared lock first.
 ### Smaller items
 
 - A browser pass over the console, and screenshots in the README.
-- Checklist reordering.
 - A macOS agent.
 
 ---

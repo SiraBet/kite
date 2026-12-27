@@ -89,7 +89,7 @@ def _run_spec(db, schedule: models.Schedule) -> dict:
         "scope": schedule.scope or models.SCOPE_OS,
         "container_selection": schedule.container_selection or "",
         "severity_filter": schedule.severity_filter or "",
-        "checklist": [item.text for item in db.query(models.ChecklistItem).order_by(models.ChecklistItem.id).all()],
+        "checklist": [item.text for item in models.ordered_checklist(db)],
     }
 
 

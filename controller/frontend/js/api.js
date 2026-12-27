@@ -61,6 +61,7 @@ const api = {
   listChecklistItems: () => apiCall('GET', '/checklist-items'),
   addChecklistItem: (text) => apiCall('POST', '/checklist-items', {text}),
   deleteChecklistItem: (id) => apiCall('DELETE', `/checklist-items/${id}`),
+  reorderChecklistItems: (ids) => apiCall('PUT', '/checklist-items/order', {ids}),
 
   listSchedules: () => apiCall('GET', '/schedules'),
   createSchedule: (body) => apiCall('POST', '/schedules', body),

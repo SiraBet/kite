@@ -369,12 +369,10 @@ class ChecklistConfirmation(Base):
 class ChecklistItem(Base):
     """
     The admin-editable template of checklist items shown on every new run
-    (this used to be 4 strings hardcoded in the frontend). No
-    reordering support yet — order is insertion order (by id); delete and
-    re-add to reorder, a real gap worth closing if this list grows past a
-    handful of items. bootstrap.py seeds the original 4 items on first
-    startup so an upgrade doesn't silently start every run with an empty,
-    always-already-satisfied checklist.
+    (this used to be 4 strings hardcoded in the frontend), in `position`
+    order (see ordered_checklist). bootstrap.py seeds the original 4 items
+    on first startup so an upgrade doesn't silently start every run with
+    an empty, always-already-satisfied checklist.
     """
     __tablename__ = "checklist_items"
 
@@ -382,6 +380,17 @@ class ChecklistItem(Base):
     text = Column(String, nullable=False)
     created_by = Column(String, default="")
     created_at = Column(DateTime, default=datetime.utcnow)
+    # Lower comes first. NULL (a row written before positions existed, or
+    # by code that doesn't set one) sorts by its id among the rest.
+    position = Column(Integer, nullable=True)
+
+
+def ordered_checklist(db):
+    """The checklist template in the order runs show it."""
+    from sqlalchemy import func
+    return (db.query(ChecklistItem)
+            .order_by(func.coalesce(ChecklistItem.position, ChecklistItem.id), ChecklistItem.id)
+            .all())
 
 
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]  # index == Schedule.day_of_week

@@ -2586,3 +2586,11 @@ def test_activity_log_offers_the_whole_log_and_keeps_csv_cells_plain(js):
     assert js.eval("auditCsvCell('-2')") == "'-2"
     assert js.eval("auditCsvCell('web-01')") == "web-01"
     assert js.eval("auditCsvCell('a,\"b\"')") == '"a,""b"""'
+
+
+def test_checklist_settings_offer_move_up_and_down(js):
+    html = _render(js, "renderSettings", {"user": ADMIN, "settingsTab": "policy", "checklistItems": [
+        {"id": 1, "text": "First", "created_by": "system", "created_at": "2026-09-05T11:00:00"},
+        {"id": 2, "text": "Second", "created_by": "system", "created_at": "2026-09-05T11:00:00"}]})
+    assert "moveChecklistItem(1,1)" in html and "moveChecklistItem(2,-1)" in html
+    assert html.count("disabled") >= 2   # first can't go up, last can't go down

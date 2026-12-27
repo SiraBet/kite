@@ -84,6 +84,7 @@ button.danger{background:var(--urgent);border-color:#8F1E17;color:#fff}
 button.danger:hover:not(:disabled){background:#8F1E17}
 button.danger-ghost{background:transparent;border:1px solid var(--border-input);color:var(--text-secondary);padding:6px 9px}
 button.danger-ghost:hover:not(:disabled){color:var(--urgent);border-color:var(--urgent-border);background:var(--urgent-bg)}
+button.quiet{background:transparent;border:1px solid var(--border-input);color:var(--text-secondary);padding:6px 9px}
 code,.mono{font-family:var(--font-mono)}
 a{color:var(--accent);text-decoration:none;font-weight:600}
 a:hover{color:var(--accent-strong);text-decoration:underline}

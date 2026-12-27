@@ -721,6 +721,10 @@ class ChecklistItemCreate(BaseModel):
     text: str
 
 
+class ChecklistOrder(BaseModel):
+    ids: List[int] = Field(..., max_length=500)
+
+
 class ChecklistItemOut(BaseModel):
     id: int
     text: str
